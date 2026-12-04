@@ -17,7 +17,7 @@
   <script defer src="music.js"></script>
   <script defer src="drawing.js"></script>
   <script defer src="route-zip.js?v=paths1"></script>
-  <script defer src="route-export.js?v=paths1"></script>
+  <script defer src="route-export.js?v=paths2"></script>
   <script defer src="app.js?v=paths1"></script>
 </head>
 <body>
@@ -168,10 +168,10 @@
     <p id="export-hint" class="setting-hint"></p>
     <div class="export-options">
       <label>预览舞队 <select id="export-team"></select></label>
-      <label><input type="checkbox" id="export-numbers">显示步序、坐标和图例</label>
+      <label><input type="checkbox" id="export-numbers" checked autocomplete="off">标出步序和行进顺序</label>
     </div>
     <canvas id="export-preview" aria-label="舞者路径图预览"></canvas>
-    <p class="export-key">蓝色实线为常规移动，橙色虚线为双分点地。默认只导出网格和路径。勾选后可查看重复经过同一格的步序。</p>
+    <p class="export-key">从绿色 0 出发，按圆圈数字依次走到紫色终点。橙色方框是该步的双分点地位置，收腿后继续下一步。图下可逐步对照坐标。取消勾选可下载纯路径图。</p>
     <div class="export-actions">
       <button type="button" class="primary" id="export-single">下载本队 PNG</button>
       <button type="button" class="quiet" id="export-overview">下载全部合图</button>

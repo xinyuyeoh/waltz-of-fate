@@ -7,6 +7,9 @@
   const pad=id=>String(id).padStart(2,'0');
   const ink='#182e47',blue='#2164a4',amber='#b96506',green='#087860',purple='#7144a1';
   const colors={start:green,end:purple,walk:blue,tap:amber};
+  const perRow=6,orderTop=1174,rowHeight=66;
+  const stepKind=(i,count)=>i===0?'start':i===count-1?'end':'walk';
+  const coordinate=([x,y])=>String.fromCharCode(65+x)+(y+1);
   let size,teams,draft,busy=false;
   function describe(n,{id,points,split}){
     const {splitFeet}=createWaltzRules(n);
@@ -18,7 +21,7 @@
       visits.get(key).marks.push({step,kind});
     };
     points.forEach((p,i)=>{
-      add(p,i,i===0?'start':i===points.length-1?'end':'walk');
+      add(p,i,stepKind(i,points.length));
       if(!i||i%3)return;
       const axis=split[i/3-1];
       const feet=axis>=0&&axis<4?splitFeet(p,axis):[];
@@ -52,6 +55,11 @@
       ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);
       ctx.fillStyle=fill;ctx.fill();
       if(stroke){ctx.lineWidth=width;ctx.strokeStyle=stroke;ctx.stroke();}
+    }
+    function tapMark(x,y,r){
+      ctx.beginPath();ctx.roundRect(x-r,y-r,2*r,2*r,r*.28);
+      ctx.fillStyle='#fff1d5';ctx.fill();
+      ctx.lineWidth=r*.10;ctx.strokeStyle=amber;ctx.stroke();
     }
     if(header){
       text(pad(team.id)+' 号舞队',58,72,48,ink,'left',750);
@@ -106,30 +114,51 @@
         const row=Math.floor(i/cols),items=Math.min(cols,marks.length-row*cols);
         const cx=x+(i%cols-(items-1)/2)*spacing,cy=y+(row-(rows-1)/2)*spacing;
         const tap=kind==='tap';
-        disc(cx,cy,radius,tap?'#fff2da':colors[kind],tap?amber:'#fff',radius*.095);
-        text(step,cx,cy+radius*.035,Math.min(radius*1.06,radius*2.56/String(step).length),tap?'#884300':'white','center',720);
+        if(tap)tapMark(cx,cy,radius*.86);
+        else disc(cx,cy,radius,colors[kind],'#fff',radius*.095);
+        text(step,cx,cy+radius*.035,Math.min(radius*1.14,radius*2.42/String(step).length),tap?'#884300':'white','center',720);
       });
     }
     if(labels){
       const y=top+grid+60;
-      disc(116,y,14,green);text('起点 0',144,y,24,ink,'left');
-      disc(310,y,14,purple);text('终点',338,y,24,ink,'left');
-      line([472,y],[520,y],8,blue);text('落脚步序',538,y,24,ink,'left');
-      line([704,y],[758,y],6,amber,[9,10]);text('同一步点地',775,y,24,ink,'left');
+      disc(114,y,14,green);text('起点 0',140,y,25,ink,'left');
+      disc(267,y,14,blue);text('按序落脚',293,y,25,ink,'left');
+      disc(459,y,14,purple);text('终点',485,y,25,ink,'left');
+      tapMark(610,y,13);text('同号双分点地，随后收回',636,y,25,ink,'left');
+      // Keep the route readable even when the same edge is traversed both ways.
+      // Chevrons belong to the itinerary only. The grid never shows answer arrows.
+      line([60,1140],[940,1140],2,'#d6dfe7');
+      team.points.forEach((p,i)=>{
+        const col=i%perRow,x=94+col*152;
+        const cy=orderTop+rowHeight*(Math.floor(i/perRow)+.5);
+        disc(x,cy,23,colors[stepKind(i,team.points.length)]);
+        text(i,x,cy+1,String(i).length>2?19:24,'white');
+        text(coordinate(p),x+34,cy+1,27,ink,'left');
+        if(col<perRow-1&&i+1<team.points.length){
+          line([x+98,cy-8],[x+106,cy],4,'#73869a');
+          line([x+106,cy],[x+98,cy+8],4,'#73869a');
+        }
+      });
     }
   }
 
   function render(canvas,list,labels,collection=false){
     const cols=collection?Math.min(2,list.length):1,rows=Math.ceil(list.length/cols);
-    const height=labels?1148:collection?1102:1000;
-    // Keep the ten-panel composite within mobile canvas limits.
-    const scale=collection?1.08:2;
-    canvas.width=Math.round(cols*1000*scale);canvas.height=Math.round(rows*height*scale);
+    // Allow long routes to wrap without clipping the next pair of diagrams.
+    const offsets=[0];
+    for(let row=0;row<rows;row++){
+      const count=Math.max(...list.slice(row*cols,(row+1)*cols).map(t=>t.points.length));
+      const height=labels?orderTop+Math.ceil(count/perRow)*rowHeight+40:collection?1102:1000;
+      offsets.push(offsets[row]+height);
+    }
+    const width=cols*1000,height=offsets[rows];
+    const scale=Math.min(collection?1.08:2,8192/height,Math.sqrt(15000000/(width*height)));
+    canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
     const ctx=canvas.getContext('2d');
     ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.scale(scale,scale);
     list.forEach((team,i)=>{
-      ctx.save();ctx.translate(i%cols*1000,Math.floor(i/cols)*height);
+      ctx.save();ctx.translate(i%cols*1000,offsets[Math.floor(i/cols)]);
       draw(ctx,team,labels,collection);
       ctx.restore();
     });
@@ -148,7 +177,7 @@
     preview.hidden=!!team.error;
     if(!team.error)render(preview,[team],numbers.checked);
     const skipped=teams.filter(t=>t.error).map(t=>pad(t.id));
-    get('export-hint').textContent=(draft?'当前出题草稿':'当前题目')+` · ${size} × ${size} · 可导出 ${valid.length} 组。图中不含箭头、红点和激光。`+
+    get('export-hint').textContent=(draft?'当前出题草稿':'当前题目')+` · ${size} × ${size} · 可导出 ${valid.length} 组。图中不含答案箭头、红点和激光。`+
       (skipped.length?' 批量导出会跳过未完成的 '+skipped.join('、')+' 号。':'');
     message(team.error,!!team.error);controls();
   }
