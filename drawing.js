@@ -20,6 +20,9 @@
   }
   function open(puzzle,answers,{title='画箭头',editable=false,result=null,onVerify=null}={}){
     const {N,lattice,laserEnds,finalPattern}=createWaltzRules(puzzle.size);
+    const given=root.WaltzInference.centerIndex(N);
+    const clue=puzzle.arrows[given];
+    const clueLabel=`已知中心格，向${names[clue]}，固定不可修改`;
     dialog.style.setProperty('--board-size',N);
     get('draw-title').textContent=title;
     dialog.dataset.editing='true';
@@ -30,7 +33,8 @@
     verify.onclick=onVerify?()=>{dialog.close();onVerify();}:null;
     let tool=0;
     const pattern=finalPattern(puzzle.dots);
-    get('reference-cells').replaceChildren(...Array.from({length:N*N},()=>make('span','draw-cell')));
+    get('reference-cells').replaceChildren(...Array.from({length:N*N},(_,i)=>
+      i===given?make('span','draw-cell given',glyphs[clue]):make('span','draw-cell')));
     get('reference-points').replaceChildren(...pattern.dots.map(dot=>place(make('span','draw-point marked'),dot,N,lattice)));
     get('reference-beams').replaceChildren(...pattern.lasers.map(edge=>{
       const [a,b]=laserEnds(edge);
@@ -38,8 +42,12 @@
     }));
     const buttons=Array.from({length:N*N},(_,i)=>{
       const cell=make(editable?'button':'span','draw-cell arrow-cell');
-      if(editable){
-        cell.type='button';
+      if(editable)cell.type='button';
+      if(i===given){
+        cell.classList.add('given');
+        cell.title=clueLabel;
+        if(editable)cell.disabled=true;
+      }else if(editable){
         cell.addEventListener('click',()=>{
           answers[i]=tool;
           updateCell(cell,i);
@@ -51,15 +59,17 @@
     });
     get('arrow-cells').replaceChildren(...buttons);
     function updateCell(cell,i){
-      const value=answers[i];
+      const value=i===given?clue:answers[i];
       cell.textContent=glyphs[value]??'';
       cell.classList.toggle('has-arrow',value>=0);
       cell.classList.toggle('wrong',Boolean(result)&&value!==result[i]);
-      cell.setAttribute('aria-label',`第 ${Math.floor(i/N)+1} 行，第 ${i%N+1} 列，${names[value]??'空白'}`);
+      cell.setAttribute('aria-label',`第 ${Math.floor(i/N)+1} 行，第 ${i%N+1} 列，${i===given?clueLabel:names[value]??'空白'}`);
     }
     function updateStatus(){
-      status.textContent=editable?`选方向后点格。已填 ${answers.filter(value=>value>=0).length} / ${N*N} 格。`:
+      const count=answers.filter((value,i)=>i!==given&&value>=0).length;
+      const guide=editable?`选方向后点格。已填 ${count} / ${N*N-1} 格。`:
         result?'红框标出不同的箭头。点「按我的箭头演示」查看舞者在哪一步遇到问题。':onVerify?'已提交。点「按我的箭头演示」查看舞步和激光变化。':'箭头表示这个格子触发的整盘激光平移方向。';
+      status.textContent=`金色中心格 ${glyphs[clue]} 已给出。${guide}`;
     }
     function selectTool(){
       for(const button of tools.children)button.setAttribute('aria-pressed',String(Number(button.dataset.arrow)===tool));

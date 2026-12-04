@@ -5,20 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=paths1">
+  <link rel="stylesheet" href="style.css?v=opening1">
   <script defer src="rules.js"></script>
-  <script defer src="generator.js?v=paths1"></script>
+  <script defer src="early.js?v=opening1"></script>
+  <script defer src="short-routes.js?v=opening1"></script>
+  <script defer src="generator.js?v=opening1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js"></script>
+  <script defer src="stage.js?v=opening1"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="drawing.js"></script>
-  <script defer src="route-zip.js?v=paths1"></script>
-  <script defer src="route-export.js?v=paths2"></script>
-  <script defer src="app.js?v=paths1"></script>
+  <script defer src="drawing.js?v=opening1"></script>
+  <script defer src="route-zip.js?v=opening1"></script>
+  <script defer src="route-export.js?v=opening1"></script>
+  <script defer src="app.js?v=opening1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -140,11 +142,20 @@
       <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">正方形，每边 5–16 格</span>
       <label for="dot-count">初始红点数量</label>
       <input id="dot-count" type="number" min="2" max="121" required>
-      <span class="setting-hint">相邻红点形成激光。可试用已验证的设置，5 × 5 配 13 或 16 点，6 × 6 配 22 或 25 点，7 × 7 配 31 点，8 × 8 配 40 点。</span>
-      <p class="setting-hint" id="coverage-hint">10 组舞步须合计覆盖全盘，且每格箭头都能唯一推导。</p>
+      <span class="setting-hint">建议 5 × 5 配 13 或 16 点，6 × 6 配 22 或 25 点，7 × 7 配 31 点，8 × 8 配 40 点。</span>
+      <label for="max-teams">舞队上限</label>
+      <input id="max-teams" type="number" min="2" max="40" value="20" required>
+      <span class="setting-hint">最多 40 队。自动出题可增加舞队，每队最多 10 步。</span>
+      <label for="center-dir">中心箭头</label>
+      <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
+      <span class="setting-hint" id="center-hint"></span>
+      <p class="setting-hint" id="coverage-hint">所有舞队合计覆盖全盘，答案唯一。只用 2–4 队各自的前两步，必须能联合确定至少一个新的箭头。</p>
+      <details class="setting-hint" id="opening-report"></details>
       <section class="route-settings" aria-label="编辑舞队路线">
         <div class="route-controls">
           <label>舞队 <select id="route-team" aria-label="要编辑的舞队"></select></label>
+          <button type="button" class="quiet" id="route-add">增加一队</button>
+          <button type="button" class="quiet" id="route-remove">移除本队</button>
           <button type="button" class="quiet" id="route-undo">撤销一步</button>
           <button type="button" class="quiet" id="route-clear">清空本队</button>
           <button type="button" class="quiet" id="route-generate">生成全部路线</button>
@@ -183,7 +194,7 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭箭头盘面">关闭</button></form>
     <h2 id="draw-title">画箭头</h2>
     <div class="draw-workbench">
-      <aside class="draw-reference"><h3>初始激光</h3><div class="draw-wrap"><div class="draw-board">
+      <aside class="draw-reference"><h3>初始盘面</h3><div class="draw-wrap"><div class="draw-board">
         <div class="draw-cells" id="reference-cells" aria-hidden="true"></div>
         <div class="draw-beams" id="reference-beams" aria-hidden="true"></div>
         <div class="draw-points" id="reference-points" aria-hidden="true"></div>
@@ -200,15 +211,15 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
     <h2 id="rule-title">玩法说明</h2>
     <ol>
-      <li>10 组舞者错峰登场，每组只跳一遍。地台显示初始红点和激光，舞步结束后脚印保留。</li>
+      <li>各组舞者错峰登场，每组只跳一遍，最多走 10 步。地台显示初始红点、激光和已知的中心箭头，舞步结束后脚印保留。</li>
       <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
       <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
       <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>
       <li>每格都有一枚箭头。常规移动时，两位舞者先在目标格落脚合步，再由该格箭头带动整盘红点和激光平移一格，越界从对侧回到盘面。移动过程中扫到舞者的腿就算违规。</li>
       <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
-      <li>根据初始红点、激光和 10 组舞步，推导全盘箭头。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
-      <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中不显示箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
+      <li>中心格已填好，不计分。偶数边长取中央四格的左上格。结合初始激光和几组舞者的前两步，可以先确定至少一个其他格子的箭头，再结合全部舞步推导全盘。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
+      <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
       <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>
       <li>提交后点「验证本队作答」，舞者会沿展演路线在你画的盘面上跳。每组从初始激光开始，遇到阻挡、扫碰或漏填时暂停。可切换舞队，也可切换到标准答案对照。格子按从左到右 A、B、C 和从上到下 1、2、3 编号。</li>
       <li>勾选「逐步演示」后，用「上一步」「下一步」或键盘左右键控制。常规落脚和双分点地各算一个动作。点击「继续演示」恢复自动播放。</li>

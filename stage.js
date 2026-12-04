@@ -122,6 +122,7 @@
 
   function create(canvas,board,{mini=false,camera='audience'}={}) {
     const {N,lattice,key,splits,splitFeet,dotDelta}=createWaltzRules(board.size);
+    const given=board.inference?root.WaltzInference.centerIndex(N):-1;
     const H=620,W=mini?H:960;
     function project(x,y){
       const depth=y/N;
@@ -209,15 +210,33 @@
       for(let y=0;y<N;y++)for(let x=0;x<N;x++){
         const start=board.starts.findIndex(v=>v[0]===x&&v[1]===y);
         const end=board.goal[0]===x&&board.goal[1]===y;
-        const fill=end?'#5a4427':start>=0?(start?'#403221':'#1a5365'):(x+y)%2?'#142337':'#192b40';
+        const fill=y*N+x===given?'#49391e':end?'#5a4427':start>=0?(start?'#403221':'#1a5365'):(x+y)%2?'#142337':'#192b40';
         poly(bg,[project(x,y),project(x+1,y),project(x+1,y+1),project(x,y+1)],fill,'#365168');
       }
     }
+    // Keep the clue separate from the numbered shoe prints at the tile centre.
+    // The overview has no prints, so it can use a larger arrow.
+    function drawClue(){
+      if(given<0)return;
+      const col=given%N,row=Math.floor(given/N);
+      const [x,y]=project(col+(mini?.5:.76),row+(mini?.59:.74));
+      const height=project(col,row+1)[1]-project(col,row)[1];
+      const r=height*(mini?.31:.205);
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(board.arrows[given]*Math.PI/2);
+      ellipse(ctx,0,0,r,r,'#ffdc85');
+      ctx.strokeStyle='#392d14';ctx.lineWidth=Math.max(1,r*.09);ctx.stroke();
+      const w=r*.21;
+      line(ctx,[0,.53*r],[0,-.51*r],'#2c210f',w);
+      line(ctx,[-.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
+      line(ctx,[.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
+      ctx.restore();
+    }
     function drawSymbols(target,verification=false){
-      if(board.inference&&!verification)return;
       target.textAlign='center';
       target.textBaseline='middle';
-      if(mini&&verification){
+      if(mini&&(verification||board.inference)){
         target.font='600 20px system-ui';
         target.fillStyle='#b4c9df';
         for(let i=0;i<N;i++){
@@ -225,6 +244,7 @@
           target.fillText(String(i+1),17,project(0,i+.5)[1]);
         }
       }
+      if(board.inference&&!verification)return;
       for(let y=0;y<N;y++)for(let x=0;x<N;x++){
         const direction=board.arrows[y*N+x];
         const [cx,cy]=project(x+.5,y+(verification&&!mini ? .82 : .5));
@@ -243,7 +263,7 @@
         }else{
           const symbol='↑→↓←'[direction];
           target.font=mini?'700 23px system-ui':verification?'700 16px system-ui':'19px system-ui';
-          target.fillStyle=verification?'#d3e8fe':'#adc4de9b';
+          target.fillStyle=y*N+x===given?'#ffdc85':verification?'#d3e8fe':'#adc4de9b';
           if(verification){
             target.lineWidth=2.5;
             target.strokeStyle='#102034';
@@ -275,8 +295,10 @@
       const [x,y]=center(points[i]),a=i===0?heading(points[0],points[1]):heading(points[i-1],points[i]);
       const c=teamColor(team);
       target.save();target.globalAlpha=opacity;
-      const offsetX=((team.id-1)%5-2)*4;
-      const offsetY=(Math.floor((team.id-1)/5)-1.5)*4;
+      // Keep late teams on their own tile, including on a 16 × 16 board.
+      const spread=Math.min(1,9/N);
+      const offsetX=numbered?0:((team.id-1)%5-2)*4*spread;
+      const offsetY=numbered?0:(Math.floor((team.id-1)/5)%8-3.5)*2*spread;
       const px=x+offsetX,py=y+offsetY;
       const scale=numbered ? .99 : .75;
       shoe(target,px-4,py,c,a,scale);
@@ -687,17 +709,19 @@
         drawTrace(state.trace,figures);
         return;
       }
-      if(!state)return;
-      if(state.performances){
+      if(state?.performances){
+        drawClue();
         drawPerformances(figures);
         return;
       }
-      const {team,points}=state;
-      if(mini||!team)return;
-      const n=points.length-1;
-      for(let i=3;i<=n&&team.split?.[i/3-1]!==undefined;i+=3)
-        splitMark(ctx,points[i],team.split[i/3-1],'#c4a4ff',i);
-      for(let i=board.inference?0:1;i<=n;i++)footprint(ctx,points,i,team,{numbered:true});
+      if(!mini&&state?.team){
+        const {team,points}=state;
+        const n=points.length-1;
+        for(let i=3;i<=n&&team.split?.[i/3-1]!==undefined;i+=3)
+          splitMark(ctx,points[i],team.split[i/3-1],'#c4a4ff',i);
+        for(let i=board.inference?0:1;i<=n;i++)footprint(ctx,points,i,team,{numbered:true});
+      }
+      drawClue();
     }
     frame.setCamera=next=>{
       if(camera===next)return;

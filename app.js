@@ -6,10 +6,11 @@
     const saved=JSON.parse(localStorage.getItem(storageKey));
     if(saved?.ruleVersion>=3&&saved.ruleVersion<=inference.ruleVersion&&saved.dancers){
       const size=saved.size??10;
-      const check=inference.validate(size,saved.dancers.map(team=>team.points),saved.dots,undefined,
-        saved.dancers.map(team=>team.split));
-      if(check.error)previousPuzzleRejected=saved.ruleVersion<inference.ruleVersion;
-      else puzzle={...saved,...check,size,ruleVersion:inference.ruleVersion};
+      const {puzzle:checked}=inference.build({size,routes:saved.dancers.map(t=>t.points),
+        dotCount:saved.dots.length,initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
+        centerDir:saved.arrows?.[inference.centerIndex(size)]});
+      if(!checked)previousPuzzleRejected=true;
+      else puzzle={...checked,maxTeams:saved.maxTeams};
     }
   }catch{}
   puzzle??=inference.defaultPuzzle();
@@ -35,9 +36,12 @@
   let manualFollow=null;
   let camera='audience';
   let stage,overview;
+  const glyphs='↑→↓←';
+  const coord=(size,i)=>String.fromCharCode(65+i%size)+(Math.floor(i/size)+1);
+  const centerLabel=p=>{const i=inference.centerIndex(p.size);return coord(p.size,i)+' '+glyphs[p.arrows[i]];};
   const boardSizeLabel=()=>`${puzzle.size} × ${puzzle.size}`;
   function mountBoards(board=puzzle){
-    get('overview-size').textContent=boardSizeLabel();
+    get('overview-size').textContent=`已知 ${centerLabel(puzzle)} · ${boardSizeLabel()}`;
     get('stage-id').textContent=boardSizeLabel();
     stage?.dispose();
     overview?.dispose();
@@ -92,7 +96,11 @@
   const verifyExit=get('verify-exit');
   const settingsButton=get('settings-button');
   const seatSelect=get('seat');
-  const emptySheet=()=>({arrows:Array(puzzle.size**2).fill(-1),submitted:false});
+  function emptySheet(){
+    const arrows=Array(puzzle.size**2).fill(-1),center=inference.centerIndex(puzzle.size);
+    arrows[center]=puzzle.arrows[center];
+    return {arrows,submitted:false};
+  }
   let phase='ready';
   let active=[];
   let view=null;
@@ -136,10 +144,10 @@
     edit.textContent=sheet.submitted?'查看作答':'画箭头';
     submit.disabled=!available||sheet.submitted||starting;
     submit.textContent=sheet.submitted?'已提交':'提交箭头';
-    get('pair-guide').textContent=available?`填写全部 ${puzzle.size**2} 格的激光平移方向。`:'开演后可边看边填箭头。';
+    get('pair-guide').textContent=available?`中心 ${centerLabel(puzzle)} 已给出，请填写其余 ${puzzle.size**2-1} 格。`:'开演后可边看边填箭头。';
     if(sheet.submitted&&revealed){
-      const expected=puzzle.size**2;
-      const correct=sheet.arrows.filter((arrow,i)=>arrow>=0&&arrow===puzzle.arrows[i]).length;
+      const expected=puzzle.size**2-1;
+      const correct=sheet.arrows.filter((arrow,i)=>i!==inference.centerIndex(puzzle.size)&&arrow>=0&&arrow===puzzle.arrows[i]).length;
       const blank=sheet.arrows.filter(arrow=>arrow<0).length;
       get('message').textContent=`答对 ${correct} / ${expected} 个箭头，漏填 ${blank} 格。`;
     }else get('message').textContent=sheet.submitted?'已提交。可随时验证本队作答，退出演示后可继续展演。':'';
@@ -156,7 +164,7 @@
     view=team;
     showAll.hidden=!team;
     get('stage-label').textContent=team?'脚印回看':phase==='answer'?'全场脚印':'舞台地台';
-    get('stage-id').textContent=team?`${idLabel(team.id)} 号`:phase==='answer'?'10 组':boardSizeLabel();
+    get('stage-id').textContent=team?`${idLabel(team.id)} 号`:phase==='answer'?`${teams.length} 组`:boardSizeLabel();
     get('cue').textContent=team?'0 为起点，带「点」的脚印为同一步的双分点地':phase==='answer'?'点击舞队编号回看脚印':openingCue();
   }
 
@@ -421,9 +429,54 @@
   const keepLasers=get('keep-lasers');
   const report=get('generate-status');
   const generateRoutes=get('route-generate');
-  const usePuzzle=get('generate-puzzle').querySelector('button[type=submit]');
-  let routes,draftSplits,draftSize,draftDots;
-  routeTeam.replaceChildren(...Array.from({length:10},(_,i)=>new Option(`第 ${i+1} 组`,String(i))));
+  const maxTeams=get('max-teams'),centerInput=get('center-dir'),proof=get('opening-report');
+  const addTeam=get('route-add'),removeTeam=get('route-remove');
+  let routes,draftSplits,draftSize,draftDots,draftCenter,task;
+  const chosenCenter=()=>centerInput.value===''?undefined:Number(centerInput.value);
+  function updatePicker(index=0){
+    routeTeam.replaceChildren(...routes.map((_,i)=>new Option(`第 ${i+1} 组`,String(i))));
+    routeTeam.value=String(Math.min(index,routes.length-1));
+  }
+  function clearProof(){proof.replaceChildren();report.textContent='';}
+  function showProof(p){
+    const {size,dots,dancers,arrows,early}=p;
+    const center=arrows[inference.centerIndex(size)];
+    const teamNames=early.pair.map(idLabel).join('、');
+    const summary=document.createElement('summary');
+    summary.textContent=`已验证 · ${teamNames} 号各走两步，可联合确定 ${early.joint.length} 格。查看推理`;
+    proof.open=false;
+    proof.replaceChildren(summary);
+    const add=text=>{const line=document.createElement('p');line.textContent=text;proof.append(line);};
+    add(`只使用初始激光、已知 ${centerLabel(p)} 和这几队各自的前两步。逐一排除跨过激光或落脚后被扫到的方向，再要求各队经过同一格时使用相同的箭头。`);
+    for(const id of early.pair){
+      const t=dancers.find(team=>team.id===id);
+      add(idLabel(id)+' 号走 '+t.points.slice(0,3).map(([x,y])=>coord(size,y*size+x)).join(' → '));
+    }
+    for(const cell of early.joint){
+      const candidates=early.pair.map(id=>{
+        const t=dancers.find(team=>team.id===id);
+        const rows=WaltzEarly.prefix(size,dots,t,center);
+        const dirs=[...new Set(rows.flatMap(row=>row.filter(([i])=>i===cell).map(([,d])=>d)))];
+        return idLabel(id)+' 号'+(dirs.length?'允许 '+dirs.sort().map(d=>glyphs[d]).join(' '):'约束其他格');
+      });
+      add(`对于 ${coord(size,cell)}，${candidates.join('，')}。结合这几队的舞步，唯一可能的方向是 ${glyphs[arrows[cell]]}。`);
+    }
+  }
+  function updateLimits(){
+    const i=inference.centerIndex(draftSize),dir=chosenCenter()??draftCenter;
+    get('center-hint').textContent=`${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 公开且锁定${draftSize%2?'。':'，取中央四格的左上格。'}`;
+    addTeam.disabled=routes.length>=maxTeams.valueAsNumber||routes.length>=inference.maxTeams;
+    removeTeam.disabled=routes.length<=2;
+  }
+  maxTeams.addEventListener('input',updateLimits);
+  centerInput.addEventListener('change',()=>{draftCenter=undefined;clearProof();updateLimits();});
+  addTeam.addEventListener('click',()=>{
+    routes.push([]);draftSplits.push([]);updatePicker(routes.length-1);clearProof();showRoute();
+  });
+  removeTeam.addEventListener('click',()=>{
+    const i=Number(routeTeam.value);
+    routes.splice(i,1);draftSplits.splice(i,1);updatePicker(i);clearProof();showRoute();
+  });
 
   get('export-routes').addEventListener('click',()=>{
     const selected=verification?.teams[0].id??view?.id??manualFollow??active[0]?.id;
@@ -444,6 +497,7 @@
   });
 
   function showRoute(){
+    updateLimits();
     const activeIndex=Number(routeTeam.value),path=routes[activeIndex];
     const visits=new Map(),others=new Set();
     routes.forEach((route,index)=>route.forEach(([x,y],step)=>{
@@ -467,19 +521,20 @@
       }
       button.setAttribute('aria-label',`第 ${y+1} 行第 ${x+1} 列${steps?`，步骤 ${steps.join('、')}`:''}`);
       button.addEventListener('click',()=>{
+        if(path.length>inference.maxSteps){report.textContent='每队最多走 10 步。可先撤销一步或增加舞队。';return;}
         const last=path.at(-1);
         if(last&&Math.abs(last[0]-x)+Math.abs(last[1]-y)!==1){
           report.textContent='请点击与当前最后一格相邻的格子。';
           return;
         }
         path.push([x,y]);
-        report.textContent='';
+        clearProof();
         showRoute();
         routeGrid.children[i].focus({preventScroll:true});
       });
       return button;
     }));
-    get('route-hint').textContent=`第 ${activeIndex+1} 组 · ${Math.max(0,path.length-1)} 步。按顺序点格，0 为起点。`;
+    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · ${Math.max(0,path.length-1)} / 10 步。按顺序点格，0 为起点。`;
     const splitCount=Math.max(0,Math.floor((path.length-1)/3));
     get('route-split-settings').hidden=!splitCount;
     routeSplits.replaceChildren(...Array.from({length:splitCount},(_,index)=>{
@@ -492,7 +547,7 @@
       select.value=draftSplits[activeIndex][index]??'';
       select.addEventListener('change',()=>{
         draftSplits[activeIndex][index]=select.value===''?null:Number(select.value);
-        report.textContent='';
+        clearProof();
       });
       label.append(select);
       return label;
@@ -511,8 +566,12 @@
     draftSplits=puzzle.dancers.map(team=>team.split.slice());
     draftDots=puzzle.dots;
     keepLasers.checked=true;
-    routeTeam.value='0';
-    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · 10 组舞者`;
+    maxTeams.value=puzzle.maxTeams??Math.max(20,routes.length);
+    centerInput.value='';
+    draftCenter=puzzle.arrows[inference.centerIndex(draftSize)];
+    updatePicker();
+    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 已知 ${centerLabel(puzzle)}`;
+    showProof(puzzle);
     showRoute();
     settings.showModal();
   });
@@ -528,12 +587,14 @@
       return outside<0?path:path.slice(0,outside);
     });
     draftSplits=draftSplits.map((split,i)=>split.slice(0,Math.max(0,Math.floor((routes[i].length-1)/3))));
-    draftDots=null;
+    clearProof();draftCenter=undefined;draftDots=null;
     keepLasers.checked=false;
     report.textContent='尺寸已调整。可编辑现有路线或生成全部路线。';
     showRoute();
   });
+  keepLasers.addEventListener('change',clearProof);
   dotCount.addEventListener('input',()=>{
+    clearProof();
     if(draftDots&&Number(dotCount.value)!==draftDots.length)keepLasers.checked=false;
     keepLasers.disabled=!draftDots||Number(dotCount.value)!==draftDots.length;
   });
@@ -542,49 +603,85 @@
     const i=Number(routeTeam.value);
     routes[i].pop();
     draftSplits[i]=draftSplits[i].slice(0,Math.max(0,Math.floor((routes[i].length-1)/3)));
-    report.textContent='';
+    clearProof();
     showRoute();
   });
   get('route-clear').addEventListener('click',()=>{
     const i=Number(routeTeam.value);
     routes[i]=[];
     draftSplits[i]=[];
-    report.textContent='';
+    clearProof();
     showRoute();
   });
-  generateRoutes.addEventListener('click',async()=>{
-    if(!sizeInput.reportValidity()||!dotCount.reportValidity())return;
-    report.textContent='正在搜索覆盖全盘的路线并校验唯一解…';
-    generateRoutes.disabled=usePuzzle.disabled=true;
-    let next;
+  // The same engine runs in a worker on Pages and in the self-contained HTML.
+  // Standalone source files opened via file:// cannot import sibling scripts in a worker.
+  function runEngine(method,config){
+    const modules=[...document.scripts].filter(s=>s.dataset.engine!==undefined||
+      /\/(rules|early|short-routes|generator)\.js(?:\?|$)/.test(s.src));
+    const local=location.protocol==='file:'&&modules.some(s=>s.src);
+    if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
+    const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
+    engine.push('onmessage=e=>postMessage(WaltzInference[e.data.method](e.data.config));');
+    const url=URL.createObjectURL(new Blob([engine.join('\n')],{type:'text/javascript'}));
+    let worker;
+    try{worker=new Worker(url);}catch(error){URL.revokeObjectURL(url);throw error;}
+    let cancel;
+    const promise=new Promise((resolve,reject)=>{
+      cancel=()=>resolve(null);
+      worker.onmessage=e=>resolve(e.data);
+      worker.onerror=e=>reject(new Error(e.message));
+      worker.postMessage({method,config});
+    }).finally(()=>{worker.terminate();URL.revokeObjectURL(url);});
+    return {promise,cancel};
+  }
+  const editor=get('generate-puzzle');
+  settings.addEventListener('close',()=>task?.cancel());
+  async function run(method,config){
+    editor.inert=true;
+    report.textContent='正在检查前两步能否联合推理，以及整盘是否只有一套答案。关闭窗口可取消。';
     try{
-      await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
-      if(!settings.open)return;
-      next=inference.generate({size:draftSize,dotCount:dotCount.valueAsNumber});
-    }finally{
-      generateRoutes.disabled=usePuzzle.disabled=false;
+      task=runEngine(method,config);
+      const result=await task.promise;
+      return settings.open?result:null;
+    }catch(error){
+      console.error(error);report.textContent='出题计算未完成，当前题目已保留。请重试。';
+    }finally{task=null;editor.inert=false;}
+  }
+  generateRoutes.addEventListener('click',async()=>{
+    if(task||!sizeInput.reportValidity()||!dotCount.reportValidity()||!maxTeams.reportValidity())return;
+    const next=await run('generate',{size:draftSize,dotCount:dotCount.valueAsNumber,
+      maxTeams:maxTeams.valueAsNumber,centerDir:chosenCenter()});
+    if(!next){
+      if(settings.open&&report.textContent.startsWith('正在'))report.textContent='未找到满足前两步联合推理、每队最多 10 步且全盘唯一的题。可提高舞队上限、调整红点数量或重试。';
+      return;
     }
-    if(!next){report.textContent='当前设置下暂未找到能唯一推导全盘的题。可重试或调整边长、红点数。';return;}
     routes=next.dancers.map(team=>team.points);
     draftSplits=next.dancers.map(team=>team.split.slice());
     draftDots=next.dots;
+    draftCenter=next.arrows[inference.centerIndex(draftSize)];
     keepLasers.checked=true;
-    report.textContent=`已生成 10 条路线，${draftSize**2} 格箭头均可唯一推导。可逐组编辑。`;
+    updatePicker();showProof(next);
+    const lengths=routes.map(r=>r.length-1);
+    report.textContent=`已生成 ${routes.length} 队，每队 ${Math.min(...lengths)}–${Math.max(...lengths)} 步，全盘唯一。点击「验证并使用」换题。`;
     showRoute();
   });
-  get('generate-puzzle').addEventListener('submit',event=>{
+  editor.addEventListener('submit',async event=>{
     event.preventDefault();
-    const {puzzle:next,error}=inference.build({
+    if(task)return;
+    if(routes.length>maxTeams.valueAsNumber){report.textContent='当前路线数超过舞队上限。请提高上限、移除多余舞队或重新生成。';return;}
+    const result=await run('build',{
       size:draftSize,routes,dotCount:dotCount.valueAsNumber,observedSplits:draftSplits,
+      centerDir:chosenCenter()??(keepLasers.checked?draftCenter:undefined),
       initialDots:keepLasers.checked&&draftDots?.length===dotCount.valueAsNumber?draftDots:undefined
     });
-    if(error){report.textContent=error;return;}
-    puzzle=next;
+    if(!result)return;
+    if(result.error){report.textContent=result.error;return;}
+    puzzle={...result.puzzle,maxTeams:maxTeams.valueAsNumber};
     teams.splice(0,teams.length,...puzzle.dancers);
     mountBoards();
     mountRoster();
     resetRound();
-    get('message').textContent=`新题已通过校验，全部 ${puzzle.size**2} 格箭头均可唯一推导。`;
+    get('message').textContent=`新题已通过校验，已知 ${centerLabel(puzzle)}，其余 ${puzzle.size**2-1} 格均可唯一推导。`;
     try{localStorage.setItem(storageKey,JSON.stringify(puzzle));}catch{}
     settings.close();
   });
@@ -891,6 +988,6 @@
   get('cue').textContent=openingCue();
   showTiming();
   controls();
-  if(previousPuzzleRejected)get('message').textContent='旧题未通过防扫腿和唯一解校验，已切换到新版题目。';
+  if(previousPuzzleRejected)get('message').textContent='上次保存的题目不符合新版短路线或推理条件，本次使用新版默认题。';
   window.requestAnimationFrame(render);
 })();

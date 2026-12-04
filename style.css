@@ -132,9 +132,11 @@ dialog .answer-list{list-style:none;margin:16px 0 0;padding:0}
 }
 
 .arrow-cell{min-width:0;color:#b8d5e9;padding:0}
-button.arrow-cell:hover{background:#2b4864}
+button.arrow-cell:hover:not(:disabled){background:#2b4864}
 .arrow-cell.has-arrow{color:#b8f3ff;font-weight:700}
 .arrow-cell.wrong{box-shadow:inset 0 0 0 1px #ff7187;background:#3d2538}
+.draw-board{container-type:inline-size}
+.draw-cell.given,.arrow-cell.given:disabled{background:#47381c;color:#ffe096;-webkit-text-fill-color:#ffe096;opacity:1;box-shadow:inset 0 0 0 1px #dca94d;font-weight:800;font-size:min(2.1rem,calc(70cqw / var(--board-size,10)));line-height:1}
 
 .draw-cells{grid-template-columns:repeat(var(--board-size,10),minmax(0,1fr));grid-template-rows:repeat(var(--board-size,10),minmax(0,1fr))}
 .draw-beam.horizontal{width:calc(100% / var(--board-size,10))}
@@ -199,3 +201,10 @@ button.arrow-cell:hover{background:#2b4864}
 #export-preview{display:block;width:auto;height:auto;max-width:100%;max-height:52dvh;margin:auto;background:white;border-radius:6px;aspect-ratio:auto}
 .export-actions button{flex:1;padding:11px 10px}
 @media(max-width:1120px){.masthead{flex-wrap:wrap}.header-tools{flex-wrap:wrap}}
+#center-dir{min-width:0;padding:6px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px}
+#opening-report{grid-column:1/-1;margin:0;padding:9px 11px;border-radius:8px;background:#142e35;color:#bbeee6}
+#opening-report:empty{display:none}
+#opening-report summary{cursor:pointer}
+#opening-report p{margin:.55em 0 0;line-height:1.6}
+#generate-puzzle[inert] .route-settings{opacity:.6}
+#generate-status:not(:empty){position:sticky;bottom:0;padding:8px;background:var(--panel);z-index:2}
