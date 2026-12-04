@@ -386,5 +386,5 @@
   }
 
   const defaultSize=samples.at(-1).size,defaultDots=samples.at(-1).dots.length;
-  root.WaltzInference={generate,build,validate,defaultPuzzle:()=>sample(defaultSize,defaultDots,0,Infinity),ruleVersion};
+  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle:()=>sample(defaultSize,defaultDots,0,Infinity),ruleVersion};
 })(globalThis);

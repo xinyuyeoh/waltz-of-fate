@@ -425,6 +425,24 @@
   let routes,draftSplits,draftSize,draftDots;
   routeTeam.replaceChildren(...Array.from({length:10},(_,i)=>new Option(`第 ${i+1} 组`,String(i))));
 
+  get('export-routes').addEventListener('click',()=>{
+    const selected=verification?.teams[0].id??view?.id??manualFollow??active[0]?.id;
+    WaltzRouteExport.open(puzzle.size,teams,selected,false);
+  });
+  get('export-draft').addEventListener('click',()=>{
+    const {deltas}=createWaltzRules(draftSize);
+    const drafts=routes.map((points,i)=>{
+      const split=[];
+      for(let step=3;step<points.length;step+=3){
+        const [x,y]=points[step-1];
+        const heading=deltas.findIndex(([dx,dy])=>x+dx===points[step][0]&&y+dy===points[step][1]);
+        split.push(draftSplits[i][step/3-1]??inference.splitFor(points[step],heading,draftSize));
+      }
+      return {id:i+1,points,split};
+    });
+    WaltzRouteExport.open(draftSize,drafts,Number(routeTeam.value)+1,true);
+  });
+
   function showRoute(){
     const activeIndex=Number(routeTeam.value),path=routes[activeIndex];
     const visits=new Map(),others=new Set();

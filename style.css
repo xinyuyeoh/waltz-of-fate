@@ -187,3 +187,15 @@ button.arrow-cell:hover{background:#2b4864}
 #action-phases span{padding:9px 3px;border-bottom:2px solid transparent}
 #action-phases .current{background:#193748;color:#b4efff;border-color:#7addff;font-weight:650}
 #action-phases .collision{background:#402531;color:#ffd6da;border-color:#ff667c}
+
+#route-export{width:min(660px,calc(100% - 20px));max-height:96dvh;overflow:auto}
+#export-hint,.export-key,#export-status{font-size:.86rem;line-height:1.5;color:var(--muted);margin:10px 0}
+#export-status:empty{display:none}
+#export-status[data-error="true"]{color:#ffb4a3}
+.export-options,.export-actions,.export-options label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.export-options{justify-content:space-between;font-size:.9rem;margin:14px 0}
+.export-options select{font:inherit;color:var(--text);background:#19283b;border:1px solid #49627c;border-radius:7px;padding:6px 10px}
+.export-options input{accent-color:var(--cyan);margin:0}
+#export-preview{display:block;width:auto;height:auto;max-width:100%;max-height:52dvh;margin:auto;background:white;border-radius:6px;aspect-ratio:auto}
+.export-actions button{flex:1;padding:11px 10px}
+@media(max-width:1120px){.masthead{flex-wrap:wrap}.header-tools{flex-wrap:wrap}}

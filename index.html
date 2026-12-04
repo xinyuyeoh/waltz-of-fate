@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=paths1">
   <script defer src="rules.js"></script>
-  <script defer src="generator.js"></script>
+  <script defer src="generator.js?v=paths1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
   <script defer src="stage.js"></script>
@@ -16,7 +16,9 @@
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
   <script defer src="drawing.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="route-zip.js?v=paths1"></script>
+  <script defer src="route-export.js?v=paths1"></script>
+  <script defer src="app.js?v=paths1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -25,6 +27,7 @@
       <button type="button" id="audio" title="《蓝色多瑙河》第一圆舞曲 · 舞台改编 · 3/4 拍" class="quiet" aria-pressed="true">音乐开</button>
       <button type="button" id="fullscreen" class="quiet">全屏</button>
       <button type="button" id="settings-button" class="quiet" aria-haspopup="dialog">出题设置</button>
+      <button type="button" id="export-routes" class="quiet" aria-haspopup="dialog">导出路径图</button>
       <button type="button" id="answers-button" class="quiet" aria-controls="verification" aria-expanded="false">演示答案</button>
       <button type="button" id="help" class="quiet">玩法说明</button>
     </div>
@@ -145,6 +148,7 @@
           <button type="button" class="quiet" id="route-undo">撤销一步</button>
           <button type="button" class="quiet" id="route-clear">清空本队</button>
           <button type="button" class="quiet" id="route-generate">生成全部路线</button>
+          <button type="button" class="quiet" id="export-draft" aria-haspopup="dialog">导出草稿路径图</button>
         </div>
         <p id="route-hint" class="setting-hint">按顺序点击格子，每步走到相邻格。</p>
         <div id="route-grid" class="route-grid"></div>
@@ -157,6 +161,23 @@
       <p class="setting-status" id="generate-status" role="status"></p>
       <div class="generate-actions"><button type="submit" class="primary">验证并使用</button></div>
     </form>
+  </dialog>
+  <dialog id="route-export" aria-labelledby="export-title">
+    <form method="dialog"><button class="quiet close" aria-label="关闭路径图">关闭</button></form>
+    <h2 id="export-title">导出舞者路径图</h2>
+    <p id="export-hint" class="setting-hint"></p>
+    <div class="export-options">
+      <label>预览舞队 <select id="export-team"></select></label>
+      <label><input type="checkbox" id="export-numbers">显示步序、坐标和图例</label>
+    </div>
+    <canvas id="export-preview" aria-label="舞者路径图预览"></canvas>
+    <p class="export-key">蓝色实线为常规移动，橙色虚线为双分点地。默认只导出网格和路径。勾选后可查看重复经过同一格的步序。</p>
+    <div class="export-actions">
+      <button type="button" class="primary" id="export-single">下载本队 PNG</button>
+      <button type="button" class="quiet" id="export-overview">下载全部合图</button>
+      <button type="button" class="quiet" id="export-all">打包下载 ZIP</button>
+    </div>
+    <p id="export-status" role="status"></p>
   </dialog>
   <dialog id="draw-dialog" aria-labelledby="draw-title">
     <form method="dialog"><button class="quiet close" aria-label="关闭箭头盘面">关闭</button></form>
@@ -187,6 +208,7 @@
       <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
       <li>根据初始红点、激光和 10 组舞步，推导全盘箭头。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
+      <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中不显示箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
       <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>
       <li>提交后点「验证本队作答」，舞者会沿展演路线在你画的盘面上跳。每组从初始激光开始，遇到阻挡、扫碰或漏填时暂停。可切换舞队，也可切换到标准答案对照。格子按从左到右 A、B、C 和从上到下 1、2、3 编号。</li>
       <li>勾选「逐步演示」后，用「上一步」「下一步」或键盘左右键控制。常规落脚和双分点地各算一个动作。点击「继续演示」恢复自动播放。</li>
