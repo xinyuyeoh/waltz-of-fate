@@ -1,19 +1,20 @@
-// Only the public centre arrow, initial dots and first two ordinary landings
+// Only the public arrows, initial dots and first two ordinary landings
 // may be used. In particular we never look at the third crossing or split.
 (function(root){
   const directions=[0,1,2,3];
   const singleton=mask=>mask!==0&&(mask&(mask-1))===0;
 
-  function enumerator(size,dots,centerDir){
+  function enumerator(size,dots,clues){
     const {deltas,blocked,sweepsLanding,shift}=createWaltzRules(size);
     const slot=([x,y])=>y*size+x;
     const inside=p=>Array.isArray(p)&&p.length===2&&p.every(v=>Number.isInteger(v)&&v>=0&&v<size);
     const center=Math.floor((size-1)/2)*(size+1);
     const initial=new Set(dots),shifted=[];
-    const choices=cell=>cell===center?[centerDir]:directions;
+    const given=new Map(Array.isArray(clues)?clues:clues===undefined?[]:[[center,clues]]);
+    const choices=cell=>given.has(cell)?[given.get(cell)]:directions;
     return function enumerate(team){
       const points=team.points?.slice(0,3);
-      if(!directions.includes(centerDir)||points?.length!==3||!points.every(inside))return [];
+      if(points?.length!==3||!points.every(inside))return [];
       const moves=points.slice(1).map(([x,y],i)=>deltas.findIndex(([dx,dy])=>
         points[i][0]+dx===x&&points[i][1]+dy===y));
       if(moves.includes(-1)||blocked(initial,points[0],moves[0]))return [];
@@ -25,8 +26,8 @@
         for(const second of choices(b)){
           if(sweepsLanding(moved,points[2],second))continue;
           const row=[];
-          if(a!==center)row.push([a,first]);
-          if(b!==center)row.push([b,second]);
+          if(!given.has(a))row.push([a,first]);
+          if(!given.has(b))row.push([b,second]);
           rows.push(row);
         }
       }
@@ -34,8 +35,8 @@
     };
   }
 
-  function prefix(size,dots,team,centerDir){
-    return enumerator(size,dots,centerDir)(team);
+  function prefix(size,dots,team,clues){
+    return enumerator(size,dots,clues)(team);
   }
 
   // Each first-two-step relation has at most 16 rows. Join on matching
@@ -76,13 +77,13 @@
     return found?cells.filter(c=>singleton(possible[c])).sort((a,b)=>a-b):null;
   }
 
-  function analyze(size,dots,dancers,centerDir){
-    const enumerate=enumerator(size,dots,centerDir);
+  function analyze(size,dots,dancers,clues){
+    const enumerate=enumerator(size,dots,clues);
     const relations=new Map();
     let duplicate=null;
     dancers.forEach((team,i)=>{
       const rows=enumerate(team);
-      if(!rows.length)return;
+      if(!rows[0]?.length)return;
       const cells=rows[0].map(([c])=>c),masks=new Map();
       for(const row of rows)for(const [c,d] of row)masks.set(c,(masks.get(c)||0)|(1<<d));
       const table={id:team.id??i+1,rows,cells,masks};

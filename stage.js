@@ -122,7 +122,10 @@
 
   function create(canvas,board,{mini=false,camera='audience'}={}) {
     const {N,lattice,key,splits,splitFeet,dotDelta}=createWaltzRules(board.size);
-    const given=board.inference?root.WaltzInference.centerIndex(N):-1;
+    const givens=new Map(board.inference?root.WaltzInference.givens(board):[]);
+    // Keep the public symbols above all footprints without redrawing every
+    // glyph on each frame of a dense board.
+    const clues=givens.size?document.createElement('canvas'):null;
     const H=620,W=mini?H:960;
     function project(x,y){
       const depth=y/N;
@@ -210,28 +213,33 @@
       for(let y=0;y<N;y++)for(let x=0;x<N;x++){
         const start=board.starts.findIndex(v=>v[0]===x&&v[1]===y);
         const end=board.goal[0]===x&&board.goal[1]===y;
-        const fill=y*N+x===given?'#49391e':end?'#5a4427':start>=0?(start?'#403221':'#1a5365'):(x+y)%2?'#142337':'#192b40';
+        const fill=givens.has(y*N+x)?'#49391e':end?'#5a4427':start>=0?(start?'#403221':'#1a5365'):(x+y)%2?'#142337':'#192b40';
         poly(bg,[project(x,y),project(x+1,y),project(x+1,y+1),project(x,y+1)],fill,'#365168');
       }
     }
-    // Keep the clue separate from the numbered shoe prints at the tile centre.
-    // The overview has no prints, so it can use a larger arrow.
-    function drawClue(){
-      if(given<0)return;
-      const col=given%N,row=Math.floor(given/N);
-      const [x,y]=project(col+(mini?.5:.76),row+(mini?.59:.74));
-      const height=project(col,row+1)[1]-project(col,row)[1];
-      const r=height*(mini?.31:.205);
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.rotate(board.arrows[given]*Math.PI/2);
-      ellipse(ctx,0,0,r,r,'#ffdc85');
-      ctx.strokeStyle='#392d14';ctx.lineWidth=Math.max(1,r*.09);ctx.stroke();
-      const w=r*.21;
-      line(ctx,[0,.53*r],[0,-.51*r],'#2c210f',w);
-      line(ctx,[-.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
-      line(ctx,[.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
-      ctx.restore();
+    // Leave the centre of each tile free for numbered shoes. On the overview
+    // the dancer number sits high, leaving space for a larger arrow below it.
+    function prepareClues(resolution){
+      if(!clues)return;
+      clues.width=W*resolution;clues.height=H*resolution;
+      const c=clues.getContext('2d');
+      c.setTransform(resolution,0,0,resolution,0,0);
+      for(const [index,direction] of givens){
+        const col=index%N,row=Math.floor(index/N);
+        const [x,y]=project(col+(mini?.5:.76),row+(mini?.65:.74));
+        const height=project(col,row+1)[1]-project(col,row)[1];
+        const r=height*(mini?.25:.205);
+        c.save();
+        c.translate(x,y);
+        c.rotate(direction*Math.PI/2);
+        ellipse(c,0,0,r,r,'#ffdc85');
+        c.strokeStyle='#392d14';c.lineWidth=Math.max(1,r*.09);c.stroke();
+        const w=r*.21;
+        line(c,[0,.53*r],[0,-.51*r],'#2c210f',w);
+        line(c,[-.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
+        line(c,[.42*r,-.09*r],[0,-.51*r],'#2c210f',w);
+        c.restore();
+      }
     }
     function drawSymbols(target,verification=false){
       target.textAlign='center';
@@ -246,7 +254,7 @@
       }
       if(board.inference&&!verification)return;
       for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-        const direction=board.arrows[y*N+x];
+        const direction=givens.get(y*N+x)??board.arrows[y*N+x];
         const [cx,cy]=project(x+.5,y+(verification&&!mini ? .82 : .5));
         if(direction<0&&board.submission){
           target.fillStyle='#ffdb83';
@@ -263,7 +271,7 @@
         }else{
           const symbol='↑→↓←'[direction];
           target.font=mini?'700 23px system-ui':verification?'700 16px system-ui':'19px system-ui';
-          target.fillStyle=y*N+x===given?'#ffdc85':verification?'#d3e8fe':'#adc4de9b';
+          target.fillStyle=givens.has(y*N+x)?'#ffdc85':verification?'#d3e8fe':'#adc4de9b';
           if(verification){
             target.lineWidth=2.5;
             target.strokeStyle='#102034';
@@ -542,7 +550,7 @@
       ctx.fillText(missing?(mini?'?':'!'):'×',p[0],p[1]);
       // Keep the submitted direction legible when the contact is the cell
       // centre or the close-up dancer covers the original symbol.
-      const arrow=board.arrows[y*N+x];
+      const arrow=givens.get(y*N+x)??board.arrows[y*N+x];
       const atCentre=point[0]===x+.5&&point[1]===y+.5;
       if(arrow>=0&&(!mini||atCentre)){
         const lowerEdge=point[0]===x+.5&&point[1]===y+1;
@@ -551,6 +559,7 @@
         ctx.font='bold '+Math.min(mini?23:16,Math.round(180/N))+'px system-ui';
         ctx.lineWidth=4;ctx.strokeStyle='#102034';
         ctx.strokeText(glyph,...label);
+        if(givens.has(y*N+x))ctx.fillStyle='#ffdc85';
         ctx.fillText(glyph,...label);
       }
       ctx.restore();
@@ -623,6 +632,7 @@
         layer.getContext('2d').setTransform(resolution,0,0,resolution,0,0);
       }
       prepare();
+      prepareClues(resolution);
       const initialContext=initial.getContext('2d');
       initialContext.drawImage(still,0,0,W,H);
       drawSymbols(initialContext);
@@ -710,7 +720,7 @@
         return;
       }
       if(state?.performances){
-        drawClue();
+        if(clues)ctx.drawImage(clues,0,0,W,H);
         drawPerformances(figures);
         return;
       }
@@ -721,7 +731,7 @@
           splitMark(ctx,points[i],team.split[i/3-1],'#c4a4ff',i);
         for(let i=board.inference?0:1;i<=n;i++)footprint(ctx,points,i,team,{numbered:true});
       }
-      drawClue();
+      if(clues)ctx.drawImage(clues,0,0,W,H);
     }
     frame.setCamera=next=>{
       if(camera===next)return;

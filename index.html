@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=answerproof1">
-  <link rel="stylesheet" href="proof.css?v=answerproof1">
-  <link rel="stylesheet" href="move-notes.css?v=answerproof1">
+  <link rel="stylesheet" href="style.css?v=clues1">
+  <link rel="stylesheet" href="proof.css?v=clues1">
+  <link rel="stylesheet" href="move-notes.css?v=clues1">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=answerproof1"></script>
-  <script defer src="short-routes.js?v=answerproof1"></script>
-  <script defer src="generator.js?v=answerproof1"></script>
+  <script defer src="early.js?v=clues1"></script>
+  <script defer src="short-routes.js?v=clues1"></script>
+  <script defer src="generator.js?v=clues1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=answerproof1"></script>
+  <script defer src="stage.js?v=clues1"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="drawing.js?v=answerproof1"></script>
-  <script defer src="route-zip.js?v=answerproof1"></script>
-  <script defer src="route-export.js?v=answerproof1"></script>
-  <script defer src="proof-engine.js?v=answerproof1"></script>
-  <script defer src="move-notes.js?v=answerproof1"></script>
-  <script defer src="proof-view.js?v=answerproof1"></script>
-  <script defer src="app.js?v=answerproof1"></script>
+  <script defer src="drawing.js?v=clues1"></script>
+  <script defer src="route-zip.js?v=clues1"></script>
+  <script defer src="route-export.js?v=clues1"></script>
+  <script defer src="proof-engine.js?v=clues1"></script>
+  <script defer src="move-notes.js?v=clues1"></script>
+  <script defer src="proof-view.js?v=clues1"></script>
+  <script defer src="app.js?v=clues1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -154,7 +154,10 @@
       <label for="max-teams">舞队上限</label>
       <input id="max-teams" type="number" min="2" max="40" value="20" required>
       <span class="setting-hint">最多 40 队。每队走 5–10 步，自动出题不会重复走同一条边。</span>
-      <label for="center-dir">中心箭头</label>
+      <label for="clue-count">初始公开箭头数量</label>
+      <input id="clue-count" type="number" min="0" max="24" value="1" required aria-describedby="clue-hint">
+      <span class="setting-hint" id="clue-hint"></span>
+      <label for="center-dir">中心箭头方向</label>
       <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
       <span class="setting-hint" id="center-hint"></span>
       <p class="setting-hint" id="coverage-hint">所有舞队合计覆盖全盘，答案唯一。只用 2–4 队各自的前两步，必须能联合确定至少一个新的箭头。</p>
@@ -195,7 +198,7 @@
       <aside class="pv-left">
         <h3>初始激光与已推得的箭头</h3>
         <canvas id="proof-map" width="760" height="760"></canvas>
-        <div class="pv-key"><span>金色为已知中心</span><span>绿色为本步推得</span></div>
+        <div class="pv-key"><span>金色为已知箭头</span><span>绿色为本步推得</span></div>
         <p id="proof-tally" aria-live="polite"></p>
         <div id="proof-navigation" hidden>
           <label>跳到第几步<select id="proof-index"></select></label>
@@ -250,14 +253,14 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
     <h2 id="rule-title">玩法说明</h2>
     <ol>
-      <li>各组舞者错峰登场，每组只跳一遍，走 5–10 步。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和已知的中心箭头，舞步结束后脚印保留。</li>
+      <li>各组舞者错峰登场，每组只跳一遍，走 5–10 步。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和本题公开的箭头，舞步结束后脚印保留。</li>
       <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
       <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
       <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>
       <li>每格都有一枚箭头。常规移动时，两位舞者先在目标格落脚合步，再由该格箭头带动整盘红点和激光平移一格，越界从对侧回到盘面。移动过程中扫到舞者的腿就算违规。</li>
       <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
-      <li>中心格已填好，不计分。偶数边长取中央四格的左上格。结合初始激光和几组舞者的前两步，可以先确定至少一个其他格子的箭头，再结合全部舞步推导全盘。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
+      <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。结合初始激光和几组舞者的前两步，可以先确定至少一个其他格子的箭头，再结合全部舞步推导全盘。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
       <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
       <li>在作答区或「画箭头」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
       <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>

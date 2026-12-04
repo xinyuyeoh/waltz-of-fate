@@ -12,7 +12,7 @@
   const arrows=ds=>ds.map(d=>glyph[d]).join(' ');
   const line=(n,value,cls='')=>n.append(el('p',cls,value));
   function board(canvas,puzzle,known,highlight){
-    const {size:n,dots}=puzzle,center=WaltzInference.centerIndex(n);
+    const {size:n,dots}=puzzle,given=new Map(WaltzInference.givens(puzzle));
     const ctx=canvas.getContext('2d'),side=760,unit=660/n,start=64;
     canvas.width=canvas.height=side;
     ctx.fillStyle='#0d1928';ctx.fillRect(0,0,side,side);
@@ -24,11 +24,11 @@
     }
     for(let i=0;i<n*n;i++){
       const x=start+i%n*unit,y=start+Math.floor(i/n)*unit,hot=highlight.has(i);
-      ctx.fillStyle=i===center?'#614d2b':hot?'#175d63':known.has(i)?'#233b50':'#142235';
+      ctx.fillStyle=given.has(i)?'#614d2b':hot?'#175d63':known.has(i)?'#233b50':'#142235';
       ctx.fillRect(x,y,unit,unit);
       ctx.strokeStyle='#486079';ctx.lineWidth=1.5;ctx.strokeRect(x,y,unit,unit);
       if(known.has(i))label(glyph[known.get(i)],x+unit/2,y+unit*.47,
-        i===center?'#ffdc86':hot?'#8affdb':'#c1d4e5',unit*.6);
+        given.has(i)?'#ffdc86':hot?'#8affdb':'#c1d4e5',unit*.6);
     }
     const red=new Set(dots);
     for(const dot of dots){
@@ -43,13 +43,14 @@
   }
   function open(puzzle,runEngine,{sheet,seat,editable,drawing}){
     const saved=positions.get(sheet)??{index:0,expanded:false,tab:'logic'};
-    const {size,dots,dancers,early}=puzzle,center=WaltzInference.centerIndex(size);
-    const input={size,dots,dancers,centerDir:puzzle.arrows[center],pair:early.pair};
+    const {size,dots,dancers}=puzzle,givens=WaltzInference.givens(puzzle);
+    const input={size,dots,dancers,givens,pair:puzzle.early?.pair??[]};
     const cell=i=>point([i%size,Math.floor(i/size)]);
     const values=list=>list.map(([i,d])=>cell(i)+' '+glyph[d]).join('、');
     const team=id=>dancers.find(t=>t.id===id);
     const at=s=>pad(s.team)+' 号第 '+s.step+' 步';
     const modal=get('proof-dialog'),logic=get('proof-logic'),moves=get('proof-replay');
+    modal.querySelector('.pv-key span').hidden=!givens.length;
     const nav=get('proof-navigation'),list=get('proof-list'),select=get('proof-index');
     const all=get('proof-all'),prev=get('proof-prev'),next=get('proof-next');
     let rows=[],index=saved.index,expanded=saved.expanded,started=false,closed=false;
@@ -67,14 +68,21 @@
       try{return await t.promise;}finally{tasks.delete(t);}
     }
     function first(body,start){
-      line(body,'只用初始激光、已知的 '+cell(center)+' '+glyph[input.centerDir]+' 和下面各队的前两步。每队都从初始盘面出发。');
+      if(givens.length>6){
+        const publicList=el('details','pv-more');
+        publicList.append(el('summary','',`查看题目给出的 ${givens.length} 个箭头`));
+        line(publicList,values(givens)+'。');body.append(publicList);
+      }else if(givens.length)line(body,'题目已给出 '+values(givens)+'。');
+      if(!start.tables.length)return;
+      line(body,'每队都从同一初始激光盘面出发。这里只看下面各队的前两步。');
       for(const table of start.tables){
         const t=team(table.id);
         body.append(el('h4','',pad(t.id)+' 号　'+t.points.slice(0,3).map(point).join(' → ')));
         for(const test of table.tests){
           const row=el('div','pv-option '+(test.ok.length?'pv-possible':''));
-          const label=cell(table.a)+' '+glyph[test.first];
-          row.append(el('strong','',label+(test.ok.length?' 时，'+cell(table.b)+' 可取 '+arrows(test.ok):' 被排除')));
+          const label=cell(table.a)+' '+glyph[test.first]+(givens.some(([i])=>i===table.a)?'（已知）':'');
+          const next=cell(table.b)+(givens.some(([i])=>i===table.b)?' 已知为 ':' 可取 ');
+          row.append(el('strong','',label+(test.ok.length?' 时，'+next+arrows(test.ok):' 被排除')));
           const reasons=new Set(test.fail.map(f=>'第 '+f.step+' 步，'+f.reason));
           for(const reason of reasons)line(row,reason+'。','pv-note');
           if(!reasons.size)line(row,'这些方向都能完成前两步。','pv-note');
@@ -88,9 +96,10 @@
         }).filter(Boolean);
         line(body,'看 '+cell(c)+' 格，'+sets.join('，')+'。同一格在各队中必须取相同方向，合并后只剩 '+glyph[d]+'。','pv-result');
       }
+      if(!start.accepted.length)line(body,'仅凭这几队的前两步，暂时无法确定新的箭头。');
       const details=el('details','pv-more');
       details.append(el('summary','',`查看合并后仍可行的 ${start.matches.length} 种组合`));
-      for(const match of start.matches)line(details,values(match));
+      for(const match of start.matches)line(details,values(match)||'这几步只触发了题目给出的箭头。');
       body.append(details);
     }
     function lead(body,node,known){
@@ -183,7 +192,7 @@
       if(!rows.length)return;
       const item=rows[index],known=new Map([...item.before,...item.node.accepted]);
       board(get('proof-map'),puzzle,known,new Set(item.node.accepted.map(([c])=>c)));
-      get('proof-tally').textContent='已确定 '+known.size+' / '+size*size+' 格（含已知中心）';
+      get('proof-tally').textContent='已确定 '+known.size+' / '+size*size+' 格'+(givens.length?'（含 '+givens.length+' 格已知）':'');
       get('proof-map').setAttribute('aria-label',values([...known]));
       select.value=String(index);prev.disabled=!index;next.disabled=index===rows.length-1;
       all.textContent=expanded?'逐步查看':'展开全部步骤';
@@ -198,12 +207,21 @@
       if(scroll&&rows[index])list.scrollTop=rows[index].el.offsetTop-list.offsetTop;
     }
     function populate(data){
-      let known=new Map([[center,input.centerDir]]);
+      let known=new Map(givens);
       rows=[];list.replaceChildren();select.replaceChildren();
-      [data.start,...data.path].forEach((node,i)=>{
+      const steps=data.start.accepted.length?[data.start,...data.path]:data.path;
+      if(!steps.length){
+        board(get('proof-map'),puzzle,known,new Set());
+        get('proof-map').setAttribute('aria-label',values([...known]));
+        get('proof-tally').textContent='全部 '+known.size+' 格均已给出';
+        nav.hidden=true;
+        list.textContent='本题已公开全盘方向，无需继续推理。';
+        return;
+      }
+      steps.forEach((node,i)=>{
         const card=el('details','pv-card'),body=el('div','pv-body');
         const text=(i+1)+'　'+values(node.accepted);
-        const label=i?at(node):early.pair.map(pad).join('、')+' 号前两步';
+        const label=node===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
         const summary=el('summary');
         summary.append(el('strong','',text),el('span','',label));
         summary.onclick=e=>{
@@ -213,8 +231,8 @@
         card.append(summary,body);list.append(card);
         rows.push({node,before:known,el:card});
         select.add(new Option(text,String(i)));
-        if(!i)first(body,node);
-        else{
+        if(!i)first(body,data.start);
+        if(node!==data.start){
           lead(body,node,known);
           exclude(body,node,known);
           line(body,'其余可能均被排除，可以确定 '+values(node.accepted)+'。','pv-result');

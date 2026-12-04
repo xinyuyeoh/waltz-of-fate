@@ -2,34 +2,35 @@
 // just two landings per cited team. Later deductions use the full observations.
 (function(root){
   const dirs=[0,1,2,3];
-  function opening({size,dots,dancers,centerDir,pair}){
-    const rules=createWaltzRules(size),center=WaltzInference.centerIndex(size);
+  function opening({size,dots,dancers,pair=[]},given){
+    const rules=createWaltzRules(size);
     const board={dots,arrows:Array(size*size).fill(-1)};
-    board.arrows[center]=centerDir;
+    for(const [c,d] of given)board.arrows[c]=d;
+    const choices=c=>given.has(c)?[given.get(c)]:dirs;
     const slot=([x,y])=>x+size*y;
     const tables=pair.map(id=>{
       const t=dancers.find(v=>v.id===id);
       const team={id,points:t.points.slice(0,3),moves:t.moves.slice(0,2),split:[]};
       const [a,b]=team.points.slice(1).map(slot);
       const rows=[],tests=[];
-      for(const first of a===center?[centerDir]:dirs){
+      for(const first of choices(a)){
         board.arrows[a]=first;
         const ok=[],fail=[];
-        for(const second of b===center?[centerDir]:dirs){
+        for(const second of choices(b)){
           board.arrows[b]=second;
           const hit=rules.submissionTrace(board,team).failure;
           if(hit)fail.push({dir:second,reason:hit.reason,step:hit.step});
           else {ok.push(second);rows.push([[a,first],[b,second]]);}
         }
-        if(b!==center)board.arrows[b]=-1;
+        if(!given.has(b))board.arrows[b]=-1;
         tests.push({first,ok,fail});
       }
-      if(a!==center)board.arrows[a]=-1;
+      if(!given.has(a))board.arrows[a]=-1;
       return {id,a,b,rows,tests};
     });
     // A common arrow must agree in every occurrence, including when it is
     // the second landing of one team and the first landing of another.
-    let matches=[new Map([[center,centerDir]])];
+    let matches=[new Map(given)];
     for(const {rows} of tables){
       const next=[];
       for(const known of matches)for(const row of rows){
@@ -38,8 +39,8 @@
       matches=next;
     }
     if(!matches.length)throw new Error('开局舞步互相矛盾');
-    const accepted=[...matches[0]].filter(([c,d])=>c!==center&&matches.every(m=>m.get(c)===d));
-    return {tables,accepted,matches:matches.map(m=>[...m].filter(([c])=>c!==center))};
+    const accepted=[...matches[0]].filter(([c,d])=>!given.has(c)&&matches.every(m=>m.get(c)===d));
+    return {tables,accepted,matches:matches.map(m=>[...m].filter(([c])=>!given.has(c)))};
   }
   // Prefer deductions which need no assumptions about other unknown tiles.
   // Stop each replay at its first missing arrow. A later move cannot be used
@@ -78,10 +79,16 @@
   }
   function explain(input){
     const {size,dots,dancers,centerDir,assumptions}=input;
+    const given=new Map(input.givens??(centerDir===undefined?[]:[[WaltzInference.centerIndex(size),centerDir]]));
     const solve=known=>{
-      const proof={known,path:[],root:null};
+      const all=new Map(given);
+      for(const [cell,dir] of known){
+        if(all.has(cell)&&all.get(cell)!==dir)throw new Error('假设与已知箭头冲突');
+        all.set(cell,dir);
+      }
+      const proof={known:[...all],path:[],root:null};
       const check=WaltzInference.validate(size,dancers.map(t=>t.points),dots,Infinity,
-        dancers.map(t=>t.split),centerDir,proof);
+        dancers.map(t=>t.split),[...given],proof);
       return {proof,check};
     };
     if(assumptions){
@@ -89,8 +96,8 @@
       if(!proof.root||check.arrows||check.code==='timeout')throw new Error('无法验证这组假设的矛盾');
       return proof.root;
     }
-    const start=opening(input),path=[];
-    const known=new Map([[WaltzInference.centerIndex(size),centerDir],...start.accepted]);
+    const start=opening(input,given),path=[];
+    const known=new Map([...given,...start.accepted]);
     // Reuse the rest of a certified path until a simpler deduction changes
     // the order. On large boards keep the original proof to bound repeat work.
     let remaining=[],answer;

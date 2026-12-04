@@ -1,4 +1,4 @@
-// A conditional replay: only previously triggered arrows and the public centre
+// A conditional replay: only previously triggered arrows and public clues
 // are fixed. Each alternative is tested by the same rules used on stage.
 (function(root){
   const glyph='↑→↓←',dirs=[0,1,2,3];
@@ -10,8 +10,7 @@
   function describe(puzzle,team){
     const {size,arrows}=puzzle,r=createWaltzRules(size);
     const slot=([x,y])=>x+y*size;
-    const given=Math.floor((size-1)/2)*(size+1);
-    const fixed=new Map([[given,'已知中心格']]);
+    const fixed=new Map(WaltzInference.givens(puzzle).map(([i])=>[i,'已知格']));
     const notes=[];
     let dots=new Set(puzzle.dots),total=[0,0];
     for(let i=1;i<team.points.length;i++){
@@ -85,7 +84,7 @@
   }
   // Only the board changes between the two panels. Blue marks the landing,
   // orange marks the two toes for the duration of the simultaneous shift.
-  function diagram(size,action,after){
+  function diagram(size,action,after,given){
     const side=size*32,r=createWaltzRules(size);
     const frame=node('figure','mn-figure');
     const caption=after?'平移后':'平移前';
@@ -103,8 +102,17 @@
       line(0,i*32,side,i*32,'#486079',1);
       if(i<size){label(i*32+16,-12,String.fromCharCode(65+i));label(-12,i*32+16,i+1);}
     }
-    if(action.split)label(action.to[0]*32+16,action.to[1]*32+16,'中','#fff',15);
-    action.cells.forEach(([x,y],i)=>label(x*32+16,y*32+16,glyph[action.actual[i]],'#fff',23));
+    const active=new Set([action.to,...action.cells].map(([x,y])=>x+y*size));
+    for(const [index,d] of given){
+      const x=index%size,y=Math.floor(index/size);
+      if(!active.has(index))tile([x,y],'#614d2b');
+      label(x*32+16,y*32+16,glyph[d],'#ffdc86',23);
+    }
+    if(action.split&&!given.has(action.to[0]+action.to[1]*size))
+      label(action.to[0]*32+16,action.to[1]*32+16,'中','#fff',15);
+    action.cells.forEach(([x,y],i)=>{
+      if(!given.has(x+y*size))label(x*32+16,y*32+16,glyph[action.actual[i]],'#fff',23);
+    });
     const xy=k=>[(k%r.lattice)*32,Math.floor(k/r.lattice)*32];
     const pattern=r.finalPattern(after?action.after:action.before);
     for(const edge of pattern.lasers){
@@ -117,7 +125,7 @@
     frame.append(node('figcaption','',caption),board);
     return frame;
   }
-  function card(size,action){
+  function card(size,action,given){
     const {step,split,from,to,cells,actual,intro,outcome,possible,rejected,delta,total}=action;
     const entry=node('details','mn-action');
     const title=split?`双分点地 · ${cells.map(name).join(' 和 ')}`:`合步 · ${name(from)} → ${name(to)}`;
@@ -132,7 +140,7 @@
     body.append(node('p','mn-result',`按标准答案 ${answer}，${movement}。${net}。`));
     const diagrams=node('div','mn-diagrams');
     if(size>8)diagrams.classList.add('mn-large');
-    diagrams.append(diagram(size,action,false),diagram(size,action,true));
+    diagrams.append(diagram(size,action,false,given),diagram(size,action,true,given));
     body.append(diagrams,node('p','',outcome));
     const options=node('div','mn-options');
     if(split)options.append(node('p','mn-subtle',`每组箭头依次对应 ${cells.map(name).join('、')}，两箭头同时生效。`));
@@ -149,9 +157,9 @@
     return entry;
   }
   function mount(container,puzzle){
-    const root=node('section','mn-root');
+    const root=node('section','mn-root'),given=new Map(WaltzInference.givens(puzzle));
     root.append(node('p','mn-intro','按标准答案逐步复盘。每队都从初始激光出发，越界的红点从另一侧回到盘面。'));
-    root.append(node('p','mn-subtle','每一步都沿用已知中心箭头和本队此前触发过的标准箭头。只检查当前动作是否安全、接下来能否跨格或伸腿。保留的方向仍需结合全盘核对。'));
+    root.append(node('p','mn-subtle',(given.size?'金色箭头由题目给出，始终固定。':'')+'每一步沿用本队此前触发过的标准箭头，只检查当前动作是否安全、接下来能否跨格或伸腿。保留的方向仍需结合全盘核对。'));
     const controls=node('div','mn-controls'),label=node('label','','选择舞队 ');
     const select=node('select','mn-team');
     for(const team of puzzle.dancers)select.add(new Option(pad(team.id)+' 号 · '+team.moves.length+' 步',String(team.id)));
@@ -166,7 +174,7 @@
     function render(){
       const team=puzzle.dancers.find(t=>String(t.id)===select.value);
       route.textContent='起点 '+team.points.map(name).join(' → ')+'。蓝格为落脚位置，橙格为点地位置。';
-      const cards=describe(puzzle,team).map(action=>card(puzzle.size,action));
+      const cards=describe(puzzle,team).map(action=>card(puzzle.size,action,given));
       list.replaceChildren(...cards);
       if(cards.length)cards[0].open=true;
       setToggle();
