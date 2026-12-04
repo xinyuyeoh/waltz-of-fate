@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b101a">
+  <title>命运华尔兹 · 反推箭头</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="rules.js"></script>
+  <script defer src="generator.js"></script>
+  <script defer src="dancer-lighting.js"></script>
+  <script defer src="dancers.js"></script>
+  <script defer src="stage.js"></script>
+  <script defer src="music-samples.js"></script>
+  <script defer src="music-tracks.js"></script>
+  <script defer src="music-recordings.js"></script>
+  <script defer src="music.js"></script>
+  <script defer src="drawing.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">✦</span><h1>命运华尔兹</h1><span class="format">2v2v2v2</span></div>
+    <div class="header-tools">
+      <button type="button" id="audio" title="《蓝色多瑙河》第一圆舞曲 · 舞台改编 · 3/4 拍" class="quiet" aria-pressed="true">音乐开</button>
+      <button type="button" id="fullscreen" class="quiet">全屏</button>
+      <button type="button" id="settings-button" class="quiet" aria-haspopup="dialog">出题设置</button>
+      <button type="button" id="answers-button" class="quiet" aria-controls="verification" aria-expanded="false">演示答案</button>
+      <button type="button" id="help" class="quiet">玩法说明</button>
+    </div>
+  </header>
+  <main class="layout">
+    <section class="arena" aria-label="地台舞步演示">
+      <div class="arena-top">
+        <div class="phase"><span class="live-dot"></span><span id="phase">等待开演</span></div>
+        <div class="stage-tools">
+          <span id="stage-count">已演出 0 / 10</span>
+          <button type="button" id="go-to-answers" class="quiet" hidden>进入作答区</button>
+          <div class="camera-switch" role="group" aria-label="盘面视角">
+            <button type="button" data-camera="audience" aria-pressed="true">观演</button>
+            <button type="button" data-camera="overhead" aria-pressed="false">俯视</button>
+            <button type="button" data-camera="close" aria-pressed="false">近景</button>
+          </div>
+          <label class="follow-control" id="follow-control" hidden>
+            <span>跟拍舞队</span>
+            <select id="follow-team" aria-label="跟拍舞队">
+              <option value="">自动跟拍</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="timing" aria-label="展演速度控制">
+        <div class="track-picker">
+          <label for="music-track">舞台配乐</label>
+          <select id="music-track" title="切换后使用该曲原速，可再调整舞步速度"></select>
+          <small id="music-warning" role="status" hidden></small>
+        </div>
+        <div class="timing-control">
+          <label for="tempo">舞步速度</label>
+          <output for="tempo" id="tempo-value">132 BPM</output>
+          <input type="range" id="tempo" min="75" max="210" step="1" value="132">
+        </div>
+        <div class="timing-control">
+          <label for="concurrent-limit">最多同台舞队</label>
+          <output for="concurrent-limit" id="concurrent-value">3 队</output>
+          <input type="range" id="concurrent-limit" min="1" max="10" step="1" value="3">
+        </div>
+      </div>
+      <div id="action-phases" aria-label="当前动作顺序" hidden>
+        <span></span><span></span><span></span>
+      </div>
+      <div class="screen">
+        <canvas id="floor" aria-label="网格地台，显示舞者、脚印、红点和激光"></canvas>
+        <div class="stage-id" aria-hidden="true"><span id="stage-label">舞台地台</span><strong id="stage-id"></strong></div>
+      </div>
+      <div id="verify-report" hidden>
+        <div id="verify-feedback" role="status"></div>
+        <div class="review-actions">
+          <button type="button" id="verify-cause" class="quiet" hidden>回看盘面变化</button>
+          <button type="button" id="verify-compare" class="quiet" hidden>看标准这一步</button>
+          <button type="button" id="verify-conflict" class="quiet" hidden>演示问题动作</button>
+        </div>
+      </div>
+      <div class="transport">
+        <button type="button" id="play" class="primary">开始展演</button>
+        <div class="meter"><div id="timeline" class="track" role="progressbar" aria-label="全部舞队展演进度" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><div id="elapsed"></div></div><span id="cue">最多 3 队同台，下一队原则上在前队跳到一半时入场</span></div>
+        <div class="beats" aria-label="华尔兹 3/4 拍"><span>1</span><span>2</span><span>3</span></div>
+      </div>
+      <div class="trace" id="verification" hidden>
+        <div class="step-controls" role="group" aria-label="逐步查看舞步和激光">
+          <label><input type="checkbox" id="verify-stepwise">逐步演示</label>
+          <button type="button" id="verify-prev" class="quiet" aria-keyshortcuts="ArrowLeft" title="回到上一个动作结束时的盘面（←）">上一步</button>
+          <button type="button" id="verify-next" class="quiet" aria-keyshortcuts="ArrowRight" title="演示一个动作后停住（→）">下一步</button>
+          <output id="verify-count" aria-live="off"></output>
+        </div>
+        <label>演示盘面 <select id="verify-source"><option value="submitted">本队作答</option><option value="standard">标准答案</option></select></label>
+        <label>舞队 <select id="verify-team" aria-label="选择验证舞队"></select></label>
+        <label><input type="checkbox" id="verify-continuous">连续播放</label>
+        <button type="button" id="verify-restart" class="quiet">从头播放</button>
+        <button type="button" id="verify-arrows" class="quiet" aria-haspopup="dialog">标准箭头</button>
+        <button type="button" id="verify-exit" class="quiet">退出演示</button>
+      </div>
+      <div class="legend"><span><i class="legend-red"></i>激光</span><span><i class="legend-trail"></i>脚印</span></div>
+    </section>
+
+    <div class="side-rail">
+    <details class="overview" open>
+      <summary><span>当前盘面</span><span id="overview-size" class="overview-size"></span></summary>
+      <canvas id="overview-floor" aria-label="当前盘面俯视图，同步显示红点、激光与舞队位置"></canvas>
+    </details>
+    <aside class="panel" aria-label="选手作答">
+      <div class="panel-heading"><div><h2 id="answer-heading" tabindex="-1">反推箭头</h2><p id="pair-guide">观察舞步，在格内填入整盘激光的平移方向。</p></div></div>
+      <label class="team-sheet">作答队伍
+        <select id="seat" aria-label="切换作答队伍">
+          <option value="0">第 1 队</option><option value="1">第 2 队</option>
+          <option value="2">第 3 队</option><option value="3">第 4 队</option>
+        </select>
+      </label>
+      <button type="button" id="edit-arrows" class="quiet">画箭头</button>
+      <button type="button" id="verify-mine" class="primary" hidden>验证本队作答</button>
+      <section class="roster-section" aria-label="舞队脚印">
+        <div class="section-heading"><h3 id="roster-title">舞队脚印</h3><button type="button" class="text-button" id="show-all" hidden>看全场</button></div>
+        <div id="roster" class="roster"></div>
+      </section>
+      <div class="panel-footer">
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <button type="button" id="submit" class="primary">提交箭头</button>
+      </div>
+    </aside>
+    </div>
+  </main>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog"><button class="quiet close" aria-label="关闭出题设置">关闭</button></form>
+    <h2 id="settings-title">出题设置</h2>
+    <p id="current-puzzle" class="setting-hint"></p>
+    <form id="generate-puzzle" class="generate-form">
+      <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">正方形，每边 5–16 格</span>
+      <label for="dot-count">初始红点数量</label>
+      <input id="dot-count" type="number" min="2" max="121" required>
+      <span class="setting-hint">相邻红点形成激光。可试用已验证的设置，5 × 5 配 13 或 16 点，6 × 6 配 22 或 25 点，7 × 7 配 31 点，8 × 8 配 40 点。</span>
+      <p class="setting-hint" id="coverage-hint">10 组舞步须合计覆盖全盘，且每格箭头都能唯一推导。</p>
+      <section class="route-settings" aria-label="编辑舞队路线">
+        <div class="route-controls">
+          <label>舞队 <select id="route-team" aria-label="要编辑的舞队"></select></label>
+          <button type="button" class="quiet" id="route-undo">撤销一步</button>
+          <button type="button" class="quiet" id="route-clear">清空本队</button>
+          <button type="button" class="quiet" id="route-generate">生成全部路线</button>
+        </div>
+        <p id="route-hint" class="setting-hint">按顺序点击格子，每步走到相邻格。</p>
+        <div id="route-grid" class="route-grid"></div>
+        <details id="route-split-settings" hidden>
+          <summary>双分点地方向</summary>
+          <div id="route-splits" class="route-splits"></div>
+        </details>
+        <label class="coverage-toggle"><input id="keep-lasers" type="checkbox" checked>保留当前初始激光</label>
+      </section>
+      <p class="setting-status" id="generate-status" role="status"></p>
+      <div class="generate-actions"><button type="submit" class="primary">验证并使用</button></div>
+    </form>
+  </dialog>
+  <dialog id="draw-dialog" aria-labelledby="draw-title">
+    <form method="dialog"><button class="quiet close" aria-label="关闭箭头盘面">关闭</button></form>
+    <h2 id="draw-title">画箭头</h2>
+    <div class="draw-workbench">
+      <aside class="draw-reference"><h3>初始激光</h3><div class="draw-wrap"><div class="draw-board">
+        <div class="draw-cells" id="reference-cells" aria-hidden="true"></div>
+        <div class="draw-beams" id="reference-beams" aria-hidden="true"></div>
+        <div class="draw-points" id="reference-points" aria-hidden="true"></div>
+      </div></div></aside>
+      <div class="draw-editor">
+        <p id="draw-description" class="setting-hint"></p>
+        <div id="arrow-tools" class="draw-tools" aria-label="箭头工具"></div>
+        <div class="draw-wrap"><div class="draw-board"><div class="draw-cells" id="arrow-cells"></div></div></div>
+        <div class="draw-footer"><button type="button" id="draw-verify" class="primary" hidden>按我的箭头演示</button><button type="button" id="draw-save" class="primary">完成编辑</button></div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="rules" aria-labelledby="rule-title">
+    <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
+    <h2 id="rule-title">玩法说明</h2>
+    <ol>
+      <li>10 组舞者错峰登场，每组只跳一遍。地台显示初始红点和激光，舞步结束后脚印保留。</li>
+      <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
+      <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
+      <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>
+      <li>每格都有一枚箭头。常规移动时，两位舞者先在目标格落脚合步，再由该格箭头带动整盘红点和激光平移一格，越界从对侧回到盘面。移动过程中扫到舞者的腿就算违规。</li>
+      <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
+      <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
+      <li>根据初始红点、激光和 10 组舞步，推导全盘箭头。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
+      <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>
+      <li>提交后点「验证本队作答」，舞者会沿展演路线在你画的盘面上跳。每组从初始激光开始，遇到阻挡、扫碰或漏填时暂停。可切换舞队，也可切换到标准答案对照。格子按从左到右 A、B、C 和从上到下 1、2、3 编号。</li>
+      <li>勾选「逐步演示」后，用「上一步」「下一步」或键盘左右键控制。常规落脚和双分点地各算一个动作。点击「继续演示」恢复自动播放。</li>
+    </ol>
+  </dialog>
+</body>
+</html>

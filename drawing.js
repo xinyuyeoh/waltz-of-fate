@@ -1,0 +1,81 @@
+(function(root){
+  const get=id=>document.getElementById(id);
+  const glyphs=['↑','→','↓','←'];
+  const names=['上','右','下','左'];
+  const dialog=get('draw-dialog');
+  const status=get('draw-description');
+  const tools=get('arrow-tools');
+  const done=get('draw-save');
+
+  function make(tag,className,text){
+    const node=document.createElement(tag);
+    node.className=className;
+    if(text)node.textContent=text;
+    return node;
+  }
+  function place(node,slot,N,lattice){
+    node.style.left=`${(slot%lattice)/N*100}%`;
+    node.style.top=`${Math.floor(slot/lattice)/N*100}%`;
+    return node;
+  }
+  function open(puzzle,answers,{title='画箭头',editable=false,result=null,onVerify=null}={}){
+    const {N,lattice,laserEnds,finalPattern}=createWaltzRules(puzzle.size);
+    dialog.style.setProperty('--board-size',N);
+    get('draw-title').textContent=title;
+    dialog.dataset.editing='true';
+    tools.hidden=!editable;
+    done.hidden=!editable;
+    const verify=get('draw-verify');
+    verify.hidden=!onVerify;
+    verify.onclick=onVerify?()=>{dialog.close();onVerify();}:null;
+    let tool=0;
+    const pattern=finalPattern(puzzle.dots);
+    get('reference-cells').replaceChildren(...Array.from({length:N*N},()=>make('span','draw-cell')));
+    get('reference-points').replaceChildren(...pattern.dots.map(dot=>place(make('span','draw-point marked'),dot,N,lattice)));
+    get('reference-beams').replaceChildren(...pattern.lasers.map(edge=>{
+      const [a,b]=laserEnds(edge);
+      return place(make('span',`draw-beam ${b===a+1?'horizontal':'vertical'}`),a,N,lattice);
+    }));
+    const buttons=Array.from({length:N*N},(_,i)=>{
+      const cell=make(editable?'button':'span','draw-cell arrow-cell');
+      if(editable){
+        cell.type='button';
+        cell.addEventListener('click',()=>{
+          answers[i]=tool;
+          updateCell(cell,i);
+          updateStatus();
+        });
+      }
+      updateCell(cell,i);
+      return cell;
+    });
+    get('arrow-cells').replaceChildren(...buttons);
+    function updateCell(cell,i){
+      const value=answers[i];
+      cell.textContent=glyphs[value]??'';
+      cell.classList.toggle('has-arrow',value>=0);
+      cell.classList.toggle('wrong',Boolean(result)&&value!==result[i]);
+      cell.setAttribute('aria-label',`第 ${Math.floor(i/N)+1} 行，第 ${i%N+1} 列，${names[value]??'空白'}`);
+    }
+    function updateStatus(){
+      status.textContent=editable?`选方向后点格。已填 ${answers.filter(value=>value>=0).length} / ${N*N} 格。`:
+        result?'红框标出不同的箭头。点「按我的箭头演示」查看舞者在哪一步遇到问题。':onVerify?'已提交。点「按我的箭头演示」查看舞步和激光变化。':'箭头表示这个格子触发的整盘激光平移方向。';
+    }
+    function selectTool(){
+      for(const button of tools.children)button.setAttribute('aria-pressed',String(Number(button.dataset.arrow)===tool));
+    }
+    tools.replaceChildren(...[0,1,2,3,-1].map(value=>{
+      const button=make('button','quiet',glyphs[value]??'擦除');
+      button.type='button';
+      button.dataset.arrow=String(value);
+      button.setAttribute('aria-label',names[value]??'擦除箭头');
+      button.addEventListener('click',()=>{tool=value;selectTool();});
+      return button;
+    }));
+    selectTool();
+    updateStatus();
+    dialog.showModal();
+  }
+  done.addEventListener('click',()=>dialog.close());
+  root.WaltzDrawing={open};
+})(globalThis);
