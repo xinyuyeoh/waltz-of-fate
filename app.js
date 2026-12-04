@@ -148,7 +148,7 @@
     verifyMine.disabled=starting;
     verifySource.options[0].disabled=!sheet.submitted;
     verifySource.options[0].textContent=`第 ${seat+1} 队作答`;
-    edit.textContent=sheet.submitted?'查看作答':'画箭头';
+    edit.textContent=sheet.submitted?'查看作答':'作答与草稿';
     submit.disabled=!available||sheet.submitted||starting;
     submit.textContent=sheet.submitted?'已提交':'提交箭头';
     const expected=puzzle.size**2-puzzle.givens.length;
@@ -181,7 +181,7 @@
   edit.addEventListener('click',()=>{
     const sheet=sheets[seat];
     WaltzDrawing.open(puzzle,sheet.arrows,{
-      title:sheet.submitted?'我的箭头':'画箭头',
+      title:`第 ${seat+1} 队 · ${sheet.submitted?'我的箭头':'作答与草稿'}`,
       editable:!sheet.submitted,
       result:sheet.submitted&&(phase==='answer'||verification)?puzzle.arrows:null,
       onVerify:sheet.submitted?()=>openVerification('submitted'):null
@@ -197,7 +197,7 @@
   get('proof-open').addEventListener('click',openProof);
   get('draw-proof').addEventListener('click',openProof);
   submit.addEventListener('click',()=>{
-    if(!window.confirm('确认提交本队的箭头盘面？'))return;
+    if(!window.confirm('确认提交本队的正式箭头？草稿中的激光和排除标记不会提交。'))return;
     sheets[seat].submitted=true;
     syncPanel();
   });

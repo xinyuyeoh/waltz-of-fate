@@ -5,29 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=rounds1">
-  <link rel="stylesheet" href="proof.css?v=rounds1">
-  <link rel="stylesheet" href="move-notes.css?v=rounds1">
+  <link rel="stylesheet" href="style.css?v=scratch1">
+  <link rel="stylesheet" href="proof.css?v=scratch1">
+  <link rel="stylesheet" href="move-notes.css?v=scratch1">
+  <link rel="stylesheet" href="scratch.css?v=scratch1">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=rounds1"></script>
-  <script defer src="short-routes.js?v=rounds1"></script>
-  <script defer src="wide-routes.js?v=rounds1"></script>
-  <script defer src="propagation.js?v=rounds1"></script>
-  <script defer src="generator.js?v=rounds1"></script>
+  <script defer src="early.js?v=scratch1"></script>
+  <script defer src="short-routes.js?v=scratch1"></script>
+  <script defer src="wide-routes.js?v=scratch1"></script>
+  <script defer src="propagation.js?v=scratch1"></script>
+  <script defer src="generator.js?v=scratch1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=rounds1"></script>
+  <script defer src="stage.js?v=scratch1"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="drawing.js?v=rounds1"></script>
-  <script defer src="route-zip.js?v=rounds1"></script>
-  <script defer src="route-export.js?v=rounds1"></script>
-  <script defer src="proof-engine.js?v=rounds1"></script>
-  <script defer src="move-notes.js?v=rounds1"></script>
-  <script defer src="proof-view.js?v=rounds1"></script>
-  <script defer src="app.js?v=rounds1"></script>
+  <script defer src="scratch-lasers.js?v=scratch1"></script>
+  <script defer src="scratch.js?v=scratch1"></script>
+  <script defer src="drawing.js?v=scratch1"></script>
+  <script defer src="route-zip.js?v=scratch1"></script>
+  <script defer src="route-export.js?v=scratch1"></script>
+  <script defer src="proof-engine.js?v=scratch1"></script>
+  <script defer src="move-notes.js?v=scratch1"></script>
+  <script defer src="proof-view.js?v=scratch1"></script>
+  <script defer src="app.js?v=scratch1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -129,7 +132,7 @@
         </select>
       </label>
       <div class="sheet-actions">
-        <button type="button" id="edit-arrows" class="quiet">画箭头</button>
+        <button type="button" id="edit-arrows" class="quiet">作答与草稿</button>
         <button type="button" id="proof-open" class="quiet" aria-haspopup="dialog" title="逐步查看完整答案和舞步复盘">查看推理 <small class="proof-notice">含答案</small></button>
       </div>
       <button type="button" id="verify-mine" class="primary" hidden>验证本队作答</button>
@@ -243,9 +246,42 @@
         <div class="draw-points" id="reference-points" aria-hidden="true"></div>
       </div></div></aside>
       <div class="draw-editor">
+        <div class="pad-tabs" id="pad-tabs" role="group" aria-label="盘面操作">
+          <button type="button" data-pad-mode="answer">填答案</button>
+          <button type="button" data-pad-mode="exclude">排除箭头</button>
+          <button type="button" data-pad-mode="laser">画激光</button>
+        </div>
         <p id="draw-description" class="setting-hint"></p>
-        <div id="arrow-tools" class="draw-tools" aria-label="箭头工具"></div>
-        <div class="draw-wrap"><div class="draw-board"><div class="draw-cells" id="arrow-cells"></div></div></div>
+        <div id="arrow-tools" class="draw-tools" role="group" aria-label="填写正式箭头"></div>
+        <div id="exclude-tools" class="draw-tools" role="group" aria-label="选择要排除的方向" hidden></div>
+        <div id="laser-tools" hidden>
+          <div class="draw-tools" role="group" aria-label="绘制激光草稿">
+            <button type="button" class="quiet" data-laser="line">画线</button>
+            <button type="button" class="quiet" data-laser="dot">红点</button>
+            <button type="button" class="quiet" data-laser="erase">擦除</button>
+            <button type="button" class="quiet" id="scratch-copy">复制初始激光</button>
+          </div>
+          <div class="draw-tools pad-shift" role="group" aria-label="平移草稿红点">
+            <span>整盘平移</span>
+            <button type="button" class="quiet" data-shift="0" aria-label="上移一格">↑</button>
+            <button type="button" class="quiet" data-shift="1" aria-label="右移一格">→</button>
+            <button type="button" class="quiet" data-shift="2" aria-label="下移一格">↓</button>
+            <button type="button" class="quiet" data-shift="3" aria-label="左移一格">←</button>
+          </div>
+        </div>
+        <div class="pad-options">
+          <label id="scratch-visibility" hidden><input type="checkbox" id="scratch-visible" checked>显示草稿</label>
+          <div id="scratch-history" hidden>
+            <button type="button" class="quiet" id="scratch-undo">撤销</button>
+            <button type="button" class="quiet" id="scratch-redo">重做</button>
+            <button type="button" class="quiet" id="scratch-clear">清空</button>
+          </div>
+        </div>
+        <p id="scratch-hint" role="status" hidden></p>
+        <div class="draw-wrap"><div class="draw-board">
+          <div class="draw-cells" id="arrow-cells"></div>
+          <div id="scratch-lasers"></div>
+        </div></div>
         <div class="draw-footer"><button type="button" id="draw-verify" class="primary" hidden>按我的箭头演示</button><button type="button" id="draw-save" class="primary">完成编辑</button></div>
       </div>
     </div>
@@ -263,7 +299,9 @@
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
       <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。结合初始激光、已知箭头和舞队前几步，先确定新箭头，再用已确定的方向继续推理其他格。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
       <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
-      <li>在作答区或「画箭头」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
+      <li>在作答区或「作答与草稿」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
+      <li>在「作答与草稿」中，选「排除箭头」后选方向、点格子，再点一次恢复。选「画激光」可沿格线画线、增删红点，也可复制初始激光，再按箭头平移。平移后相邻红点会重新连线。</li>
+      <li>草稿只供本队推算。即使只剩一个方向，也要在「填答案」中亲自填写。提交只计正式箭头。切换队伍或关闭窗口会保留本轮草稿，刷新页面、换题或重开一轮会清空。</li>
       <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>
       <li>提交后点「验证本队作答」，舞者会沿展演路线在你画的盘面上跳。每组从初始激光开始，遇到阻挡、扫碰或漏填时暂停。可切换舞队，也可切换到标准答案对照。格子按从左到右 A、B、C 和从上到下 1、2、3 编号。</li>
       <li>勾选「逐步演示」后，用「上一步」「下一步」或键盘左右键控制。常规落脚和双分点地各算一个动作。点击「继续演示」恢复自动播放。</li>

@@ -1,0 +1,69 @@
+/* The entire editor also moves into the proof window. Keep these styles
+   independent of the dialog containing it. */
+.pad-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;background:#0b1523;border:1px solid #33485f;border-radius:11px}
+.pad-tabs button{background:transparent;border:1px solid transparent;border-radius:8px;color:#b9c8da;font-size:.92rem;font-weight:650;padding:9px 3px}
+.pad-tabs button:hover{background:#1b2d42}
+.pad-tabs [aria-pressed=true]{background:#21465b;border-color:#5594b4;color:#c0f4ff}
+.pad-tabs [data-pad-mode=exclude][aria-pressed=true]{background:#203f3a;border-color:#4d9584;color:#b2f8dc}
+.pad-tabs [data-pad-mode=laser][aria-pressed=true]{background:#4c2939;border-color:#ab5466;color:#ffd3da}
+.draw-editor #draw-description{margin:8px 0;color:#aec1d4}
+.draw-editor .draw-tools{gap:6px}
+.draw-editor :is([data-arrow],[data-exclude],[data-shift]){min-width:39px;min-height:37px;font-size:1.18rem;font-weight:650;line-height:1;padding:6px 10px}
+.draw-editor :is([data-arrow="-1"],[data-exclude="-1"]){font-size:.85rem;font-weight:500}
+#exclude-tools [aria-pressed=true]{background:#20463e;color:#a5f7d7;border-color:#76cdb3}
+#laser-tools [aria-pressed=true]{background:#4e2939;color:#ffd0d6;border-color:#ef8492}
+.pad-shift{margin-top:8px;color:#b3c7db;font-size:.84rem}
+.pad-options,.pad-options label,#scratch-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.pad-options label,#scratch-history{margin-top:9px}
+.pad-options label{cursor:pointer;color:#c4d6e8;font-size:.86rem}
+#scratch-visible{width:16px;height:16px;accent-color:#80d5ed;margin:0}
+#scratch-history button{font-size:.81rem;padding:6px 10px}
+#scratch-history button:disabled{color:#879bb0}
+#scratch-hint{font-size:.83rem;line-height:1.5;margin-top:8px;color:#b8cbdf}
+#scratch-hint.has-warning{color:#ffcd80}
+.draw-editor .draw-wrap,#proof-sheet .draw-wrap{padding:29px 12px 14px 27px;width:min(100%,510px,63dvh)}
+.draw-reference .draw-wrap{padding:23px 5px 7px 19px}
+.pad-axes{position:absolute;inset:0;pointer-events:none;font-size:min(.75rem,calc(47cqw / var(--board-size)));font-variant-numeric:tabular-nums;color:#a7bdd3}
+.pad-axes span{position:absolute;line-height:1}
+.pad-col{top:-20px;transform:translateX(-50%)}
+.pad-row{left:-17px;transform:translate(-50%,-50%)}
+.draw-reference .pad-col{top:-15px}
+.draw-reference .pad-row{left:-11px}
+#scratch-lasers{position:absolute;inset:1px;z-index:1;overflow:visible;pointer-events:none;user-select:none;-webkit-user-select:none}
+.draw-editor .arrow-cell{position:relative;line-height:1;font-size:min(2.15rem,calc(58cqw / var(--board-size)));touch-action:manipulation}
+.draw-editor .arrow-cell.pad-noted::after{content:"";position:absolute;right:12%;top:12%;width:10%;aspect-ratio:1;background:#81dcb8;border-radius:50%}
+.draw-editor .arrow-cell.pad-conflict{box-shadow:inset 0 0 0 2px #efb355;background:#402f24}
+.draw-editor .arrow-cell.pad-single{background:#123b3b}
+.pad-compass{position:absolute;inset:7%;pointer-events:none;display:grid;grid-template:repeat(3,minmax(0,1fr))/repeat(3,minmax(0,1fr));place-items:center;font-size:min(1.42rem,calc(31cqw / var(--board-size)));font-weight:600;color:#d0e8fb}
+.pad-compass span{position:relative;display:grid;place-items:center;line-height:1;width:100%;height:100%;min-height:0}
+.pad-compass span::before{content:attr(data-glyph)}
+.pad-compass span:nth-child(1){grid-area:1/2}
+.pad-compass span:nth-child(2){grid-area:2/3}
+.pad-compass span:nth-child(3){grid-area:3/2}
+.pad-compass span:nth-child(4){grid-area:2/1}
+.pad-single .pad-compass{color:#7affc8}
+.pad-single .pad-compass span:not(.ruled-out){font-weight:900;transform:scale(1.14)}
+.pad-compass .ruled-out{color:#ca8998;font-weight:400}
+.pad-compass .ruled-out::after{content:"";position:absolute;width:1em;height:max(1.5px,.09em);background:#ff7187;transform:rotate(-48deg);border-radius:2px}
+#proof-sheet .arrow-cell.pad-center-answer,.draw-editor .arrow-cell.pad-center-answer{font-size:min(1.3rem,calc(28cqw / var(--board-size)))}
+.draw-editor .arrow-cell.pad-focus{outline:2px solid #a0e4ff;outline-offset:-3px}
+.draw-editor[data-pad=laser] .arrow-cell{cursor:crosshair}
+@media(min-width:1001px){
+ #proof-sheet{max-height:calc(94dvh - 74px);overflow-y:auto;overscroll-behavior:contain}
+}
+@media(max-width:560px){
+ #draw-dialog[open]{display:grid;grid-template-columns:minmax(0,44%) minmax(0,1fr);gap:12px}
+ #draw-dialog[open] .draw-workbench{display:contents}
+ #draw-dialog[open] form{grid-area:1/2;align-self:start;justify-self:end}
+ #draw-dialog[open] .draw-heading{grid-area:1/2;align-self:center;margin:42px 0 0;gap:8px}
+ #draw-dialog[open] .draw-heading h2{font-size:1rem;line-height:1.4}
+ #draw-dialog[open] .draw-reference{grid-area:1/1;margin:0}
+ #draw-dialog[open] .draw-editor{grid-column:1/-1}
+ .pad-tabs button{font-size:.85rem}
+ .draw-editor .draw-wrap,#proof-sheet .draw-wrap{width:100%}
+ .draw-editor .draw-tools button,#scratch-history button{min-height:35px}
+ .draw-reference .draw-wrap{padding:17px 4px 5px 13px}
+ .draw-reference .pad-row{left:-8px}
+ .draw-reference .pad-col{top:-11px}
+ .draw-reference .pad-axes{font-size:min(.56rem,calc(50cqw / var(--board-size)))}
+}
