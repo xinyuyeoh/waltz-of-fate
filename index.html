@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=flow1">
-  <link rel="stylesheet" href="proof.css?v=flow1">
-  <link rel="stylesheet" href="move-notes.css?v=flow1">
+  <link rel="stylesheet" href="style.css?v=min5a">
+  <link rel="stylesheet" href="proof.css?v=min5a">
+  <link rel="stylesheet" href="move-notes.css?v=min5a">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=flow1"></script>
-  <script defer src="short-routes.js?v=flow1"></script>
-  <script defer src="generator.js?v=flow1"></script>
+  <script defer src="early.js?v=min5a"></script>
+  <script defer src="short-routes.js?v=min5a"></script>
+  <script defer src="generator.js?v=min5a"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=flow1"></script>
+  <script defer src="stage.js?v=min5a"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="drawing.js?v=flow1"></script>
-  <script defer src="route-zip.js?v=flow1"></script>
-  <script defer src="route-export.js?v=flow1"></script>
-  <script defer src="proof-engine.js?v=flow1"></script>
-  <script defer src="move-notes.js?v=flow1"></script>
-  <script defer src="proof-view.js?v=flow1"></script>
-  <script defer src="app.js?v=flow1"></script>
+  <script defer src="drawing.js?v=min5a"></script>
+  <script defer src="route-zip.js?v=min5a"></script>
+  <script defer src="route-export.js?v=min5a"></script>
+  <script defer src="proof-engine.js?v=min5a"></script>
+  <script defer src="move-notes.js?v=min5a"></script>
+  <script defer src="proof-view.js?v=min5a"></script>
+  <script defer src="app.js?v=min5a"></script>
 </head>
 <body>
   <header class="masthead">
@@ -150,7 +150,7 @@
       <span class="setting-hint">建议 5 × 5 配 13 或 16 点，6 × 6 配 22 或 25 点，7 × 7 配 31 点，8 × 8 配 40 点。</span>
       <label for="max-teams">舞队上限</label>
       <input id="max-teams" type="number" min="2" max="40" value="20" required>
-      <span class="setting-hint">最多 40 队。每队最多走 10 步，自动出题不会重复走同一条边。</span>
+      <span class="setting-hint">最多 40 队。每队走 5–10 步，自动出题不会重复走同一条边。</span>
       <label for="center-dir">中心箭头</label>
       <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
       <span class="setting-hint" id="center-hint"></span>
@@ -166,7 +166,7 @@
           <button type="button" class="quiet" id="route-generate">生成全部路线</button>
           <button type="button" class="quiet" id="export-draft" aria-haspopup="dialog">导出草稿路径图</button>
         </div>
-        <p id="route-hint" class="setting-hint">按顺序点击格子，每步走到相邻格。</p>
+        <p id="route-hint" class="setting-hint">按顺序点击格子，每队走 5–10 步。</p>
         <div id="route-grid" class="route-grid"></div>
         <details id="route-split-settings" hidden>
           <summary>双分点地方向</summary>
@@ -241,7 +241,7 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
     <h2 id="rule-title">玩法说明</h2>
     <ol>
-      <li>各组舞者错峰登场，每组只跳一遍，最多走 10 步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和已知的中心箭头，舞步结束后脚印保留。</li>
+      <li>各组舞者错峰登场，每组只跳一遍，走 5–10 步。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和已知的中心箭头，舞步结束后脚印保留。</li>
       <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
       <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
       <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>

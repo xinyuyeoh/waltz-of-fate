@@ -179,7 +179,8 @@
     const skipped=teams.filter(t=>t.error).map(t=>pad(t.id));
     get('export-hint').textContent=(draft?'当前出题草稿':'当前题目')+` · ${size} × ${size} · 可导出 ${valid.length} 组。图中不含答案箭头、红点和激光。`+
       (skipped.length?' 批量导出会跳过未完成的 '+skipped.join('、')+' 号。':'');
-    message(team.error,!!team.error);controls();
+    const unfinished=draft&&root.WaltzInference.lengthError(team.points,team.id);
+    message(team.error||(unfinished?'仅供草稿预览和导出。'+unfinished:''),!!team.error);controls();
   }
   function open(n,dancers,id,isDraft){
     if(busy)return;

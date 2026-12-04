@@ -537,7 +537,8 @@
       });
       return button;
     }));
-    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · ${Math.max(0,path.length-1)} / 10 步。0 为起点。每队最多直接折返一次，同一格、同一条边最多经过两次。`;
+    const steps=Math.max(0,path.length-1),remaining=inference.minSteps-steps;
+    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · 已走 ${steps} 步${remaining>0?'，至少还需 '+remaining+' 步':''}。每队 ${inference.minSteps}–${inference.maxSteps} 步，起点和双分点地不计步。手动编排最多直接折返一次，同一格、同一条边最多经过两次。`;
     const splitCount=Math.max(0,Math.floor((path.length-1)/3));
     get('route-split-settings').hidden=!splitCount;
     routeSplits.replaceChildren(...Array.from({length:splitCount},(_,index)=>{
@@ -655,7 +656,7 @@
     const next=await run('generate',{size:draftSize,dotCount:dotCount.valueAsNumber,
       maxTeams:maxTeams.valueAsNumber,centerDir:chosenCenter()});
     if(!next){
-      if(settings.open&&report.textContent.startsWith('正在'))report.textContent='未找到满足前两步联合推理、每队最多 10 步且全盘唯一的题。可提高舞队上限、调整红点数量或重试。';
+      if(settings.open&&report.textContent.startsWith('正在'))report.textContent='未找到满足前两步联合推理、每队 5–10 步且全盘唯一的题。可提高舞队上限、调整红点数量或重试。';
       return;
     }
     routes=next.dancers.map(team=>team.points);
@@ -672,6 +673,14 @@
     event.preventDefault();
     if(task)return;
     if(routes.length>maxTeams.valueAsNumber){report.textContent='当前路线数超过舞队上限。请提高上限、移除多余舞队或重新生成。';return;}
+    const invalid=routes.findIndex((path,i)=>inference.lengthError(path,i+1));
+    if(invalid!==-1){
+      routeTeam.value=String(invalid);
+      showRoute();
+      report.textContent=inference.lengthError(routes[invalid],invalid+1);
+      routeTeam.focus();
+      return;
+    }
     const result=await run('build',{
       size:draftSize,routes,dotCount:dotCount.valueAsNumber,observedSplits:draftSplits,
       centerDir:chosenCenter()??(keepLasers.checked?draftCenter:undefined),
@@ -991,6 +1000,6 @@
   get('cue').textContent=openingCue();
   showTiming();
   controls();
-  if(previousPuzzleRejected)get('message').textContent='上次保存的题目不符合新版路线或推理条件，本次使用新版默认题。';
+  if(previousPuzzleRejected)get('message').textContent='上次保存的题目未通过新版校验，本次使用默认题。每队须走 5–10 步。';
   window.requestAnimationFrame(render);
 })();

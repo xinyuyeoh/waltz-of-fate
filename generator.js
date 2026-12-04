@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,maxSteps=10,ruleVersion=11;
+  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=12;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const turns=[0,1,2,3];
@@ -36,6 +36,13 @@
     }
     return '';
   }
+  // The starting square and split/return gestures do not count as travel.
+  function lengthError(points,id){
+    const count=Array.isArray(points)?Math.max(0,points.length-1):0;
+    if(count<minSteps)return `第 ${id} 组目前 ${count} 步，每队至少走 ${minSteps} 步，还需 ${minSteps-count} 步。起点和双分点地不计步。`;
+    if(count>maxSteps)return `第 ${id} 组超过 ${maxSteps} 步，请缩短路线。`;
+    return '';
+  }
   function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,centerDir,proof){
     if(!validSize(size))return {error:`盘面边长需为 ${minSize}–${maxSize} 格。`};
     const {deltas,blocked,lattice,splitBlock,splitFeet,splitSweep,sweepsLanding}=createWaltzRules(size);
@@ -54,8 +61,8 @@
 
     for(const [index,points] of routes.entries()){
       const id=index+1;
-      if(!Array.isArray(points)||points.length<2)return {error:`第 ${id} 组至少要有起点和下一格。`};
-      if(points.length>maxSteps+1)return {error:`第 ${id} 组超过 10 步，请缩短路线。`,code:'length'};
+      const length=lengthError(points,id);
+      if(length)return {error:length,code:'length'};
       if(!points.every(inside))return {error:`第 ${id} 组有格子超出盘面。`};
       const pacing=pacingError(points);
       if(pacing)return {error:`第 ${id} 组${pacing}`,code:'pacing'};
@@ -304,5 +311,5 @@
     return checked(root.WaltzShort.generate({size,dotCount,maxTeams:limit,centerDir}),limit);
   }
   function defaultPuzzle(){return checked(root.WaltzShort.defaultPuzzle(),maxTeams);}
-  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,maxTeams,maxSteps,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
+  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,maxTeams,minSteps,maxSteps,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
 })(globalThis);
