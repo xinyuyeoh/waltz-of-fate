@@ -44,7 +44,7 @@
   function open(puzzle,runEngine,{sheet,seat,editable,drawing}){
     const saved=positions.get(sheet)??{index:0,expanded:false,tab:'logic'};
     const {size,dots,dancers}=puzzle,givens=WaltzInference.givens(puzzle);
-    const input={size,dots,dancers,givens,pair:puzzle.early?.pair??[]};
+    const input={size,dots,dancers,givens,pair:puzzle.early?.pair??[],steps:puzzle.early?.steps};
     const cell=i=>point([i%size,Math.floor(i/size)]);
     const values=list=>list.map(([i,d])=>cell(i)+' '+glyph[d]).join('、');
     const team=id=>dancers.find(t=>t.id===id);
@@ -73,7 +73,7 @@
         publicList.append(el('summary','',`查看题目给出的 ${givens.length} 个箭头`));
         line(publicList,values(givens)+'。');body.append(publicList);
       }else if(givens.length)line(body,'题目已给出 '+values(givens)+'。');
-      if(!start.tables.length)return;
+      if(!start.tables?.length)return;
       line(body,'每队都从同一初始激光盘面出发。这里只看下面各队的前两步。');
       for(const table of start.tables){
         const t=team(table.id);
@@ -102,7 +102,34 @@
       for(const match of start.matches)line(details,values(match)||'这几步只触发了题目给出的箭头。');
       body.append(details);
     }
+    const prefixLabel=scope=>scope.pair.map(pad).join('、')+' 号前'+['','','两','三','四','五'][scope.steps]+'步';
+    function localLead(body,node,known){
+      const {steps}=node.scope,target=cell(node.accepted[0][0]);
+      const rules=createWaltzRules(size),deps=new Set();
+      line(body,'只看 '+prefixLabel(node.scope)+'，逐队检查 '+target+' 的方向。每队都从初始激光开始。');
+      for(const source of node.sources){
+        const t=team(source.id),walk=t.points.slice(0,steps+1);
+        const row=el('div','pv-option pv-possible');
+        row.append(el('strong','',pad(t.id)+' 号　'+walk.map(point).join(' → ')));
+        for(let i=1;i<=steps;i++){
+          const cells=[walk[i]];
+          if(i%3===0){
+            const feet=rules.splitFeet(walk[i],t.split[i/3-1]);
+            cells.push(...feet);
+            line(row,'第 '+i+' 步先落在 '+point(walk[i])+'，再同时点地 '+feet.map(point).join(' 和 ')+'。激光移完后收腿。','pv-note');
+          }
+          for(const [x,y] of cells)if(known.has(y*size+x))deps.add(y*size+x);
+        }
+        const claim=source.choices.length?target+' 可取 '+arrows(source.choices):'这队通过其他格子限制方向';
+        line(row,'单看这队，有 '+source.count+' 种安全的箭头组合。'+claim+'。');
+        body.append(row);
+      }
+      if(deps.size)line(body,'沿用已经确定的 '+values([...deps].map(c=>[c,known.get(c)]))+'。');
+      if(node.sources.length>1)line(body,'不同舞队触发同一格时，箭头必须一致。只保留所有舞队都能安全完成的组合。');
+      line(body,'下面逐个检查 '+target+' 的其他方向。展开假设可以追到具体发生碰撞的舞步。');
+    }
     function lead(body,node,known){
+      if(node.local){localLead(body,node,known);return;}
       const t=team(node.team),step=node.step;
       const walk=t.points.slice(0,step+1).map(point).join(' → ');
       line(body,at(node)+'　'+walk,'pv-route');
@@ -166,7 +193,11 @@
       }
       for(const r of node.rejected.filter(r=>!r.reason)){
         const sub=el('details','pv-more pv-branch');
-        sub.append(el('summary','','排除 '+values(r.values)+'　沿 '+at(r)+' 继续检查，所有组合均冲突'));
+        let reason='沿 '+at(r)+' 继续检查，所有组合均冲突';
+        if(r.impossible)reason=r.impossible.map(pad).join('、')+' 号无法安全完成这些舞步';
+        else if(r.clash)reason=cell(r.clash.cell)+' 的方向冲突。'+r.clash.choices.map(s=>pad(s.id)+' 号只允许 '+arrows(s.dirs)).join('，');
+        else if(node.scope)reason='各队允许的方向组合无法同时成立';
+        sub.append(el('summary','','排除 '+values(r.values)+'　'+reason));
         const inner=el('div','pv-inside');
         sub.append(inner);body.append(sub);
         sub.ontoggle=async()=>{
@@ -174,7 +205,7 @@
           inner.dataset.done='1';inner.textContent='正在核对后续舞步…';
           const assumed=new Map([...known,...r.values]);
           try{
-            const child=await compute({...input,assumptions:[...assumed]});
+            const child=await compute({...input,assumptions:[...assumed],scope:node.scope});
             if(!child){delete inner.dataset.done;sub.open=false;return;}
             inner.replaceChildren();
             line(inner,'暂时假设 '+values(r.values)+'。','pv-assume');
@@ -218,10 +249,19 @@
         list.textContent='本题已公开全盘方向，无需继续推理。';
         return;
       }
-      steps.forEach((node,i)=>{
+      // A split may fix several arrows together. Keep its original proof and
+      // assumptions, but advance the visible board by one cell at a time.
+      const cards=[];
+      let prior=known;
+      for(const step of steps){
+        for(const accepted of step.accepted)cards.push({step,accepted,prior});
+        prior=new Map([...prior,...step.accepted]);
+      }
+      cards.forEach(({step,accepted,prior},i)=>{
+        const node={...step,accepted:[accepted]};
         const card=el('details','pv-card'),body=el('div','pv-body');
         const text=(i+1)+'　'+values(node.accepted);
-        const label=node===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
+        const label=node.local?prefixLabel(node.scope):step===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
         const summary=el('summary');
         summary.append(el('strong','',text),el('span','',label));
         summary.onclick=e=>{
@@ -231,10 +271,12 @@
         card.append(summary,body);list.append(card);
         rows.push({node,before:known,el:card});
         select.add(new Option(text,String(i)));
-        if(!i)first(body,data.start);
-        if(node!==data.start){
-          lead(body,node,known);
-          exclude(body,node,known);
+        if(step===data.start)first(body,node);
+        else if(!i)first(body,data.start);
+        if(step!==data.start||node.local){
+          if(step.accepted.length>1)line(body,'这次点地同时约束多个格子。下面核对同一组方向组合，先看 '+cell(accepted[0])+'。');
+          lead(body,node,prior);
+          exclude(body,node,prior);
           line(body,'其余可能均被排除，可以确定 '+values(node.accepted)+'。','pv-result');
         }
         known=new Map([...known,...node.accepted]);

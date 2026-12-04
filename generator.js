@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=13;
+  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=14;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const maxClues=size=>size*size-1;
@@ -214,6 +214,11 @@
       return {team:team.id,step:mark.step+1,shift:[mark.x,mark.y],cells,
         rejected:rejected.concat(rest)};
     }
+    // On larger boards discard partial assignments that cannot even trace
+    // every route with consistent candidate directions. This only rules out
+    // branches. The exact search must still establish uniqueness. When the
+    // reader expands a branch, always compute its first real decision or hit.
+    let propagation;
     function search(progress,depth=0){
       if(solutions.length>1||--budget<0)return;
       if(budget%64===0&&Date.now()>=deadline){budget=-1;return;}
@@ -238,6 +243,11 @@
         return;
       }
       const team=dancers[nextIndex],mark=progress[nextIndex],step=mark.step+1;
+      if(depth>0&&choices.length>1&&root.WaltzPropagation&&(size>=7||budget<maxSearchNodes-1500)){
+        propagation??=root.WaltzPropagation.create(size,dots,dancers);
+        const dead=propagation.check(arrows);
+        if(dead)return proof?{team:dead.team,step:dead.step}:undefined;
+      }
       const rejected=proof?[]:null;
       let accepted;
       for(const choice of choices){
@@ -271,24 +281,22 @@
     return {arrows:solutions[0],dancers:dancers.map(({triggers,...team})=>team)};
   }
 
-  // Recheck the opening using only public arrows and the first two landings.
+  // The opening never receives the solution or any later laser positions.
   function opening(size,dots,dancers,clues){
-    return root.WaltzEarly.analyze(size,dots,dancers.map(({id,points})=>({
-      id,points:points.slice(0,3)
-    })),clues);
+    const given=asPairs(size,clues);
+    if(root.WaltzProof?.opening)return root.WaltzProof.opening({size,dots,dancers,givens:given});
+    const two=root.WaltzEarly.analyze(size,dots,dancers,given);
+    return two.cells.length?{...two,steps:2}:null;
   }
-  const openingError=()=>({code:'opening',error:'按当前公开数量，未找到只靠 2–4 队前两步就能联合确定的新箭头。请调整公开数量、前两步，或点击「生成全部路线」重新出题。'});
+  const openingError=()=>({code:'opening',error:'这套路线的前几步还不足以确定新箭头。可增加公开格，或点击「自动出题」换一套路线。'});
 
-  // Prefer well-spaced clues, keeping the cells used by the opening deduction
-  // hidden. For nearly complete boards, try leaving each opening cell out in
-  // turn. Always test the actual clues, never count a disclosed cell as solved.
-  function selectClues(size,dots,{dancers,arrows,dense},base,count){
-    const early=opening(size,dots,dancers,base);
-    const valid=pairs=>opening(size,dots,dancers,pairs).joint.length>0;
-    if(base.length===count)return early.joint.length?base:null;
+  // Distribute spare clues, leaving a shared early landing to reason about.
+  function selectClues(size,dots,{dancers,arrows},base,count){
+    if(base.length===count)return base;
     const fixed=new Map(base),cells=arrows.map((_,i)=>i).filter(i=>!fixed.has(i));
-    const first=team=>team.points.slice(1,3).map(([x,y])=>y*size+x);
-    const protect=new Set(dancers.filter(t=>early.pair.includes(t.id)).flatMap(first));
+    const first=team=>team.points.slice(1,4).map(([x,y])=>y*size+x);
+    const quick=root.WaltzEarly.analyze(size,dots,dancers,base);
+    const protect=new Set(dancers.filter(t=>quick.pair.includes(t.id)).flatMap(first));
     const distance=(a,b)=>(a%size-b%size)**2+(Math.floor(a/size)-Math.floor(b/size))**2;
     const nearest=arrows.map((_,i)=>Math.min(...base.map(([c])=>distance(i,c))));
     const ordered=[];
@@ -302,54 +310,69 @@
     function attempt(reserve){
       const available=ordered.filter(c=>!reserve.has(c)).concat(ordered.filter(c=>reserve.has(c)));
       const pairs=base.concat(available.slice(0,count-base.length).map(c=>[c,arrows[c]]));
-      return valid(pairs)?pairs:null;
+      return opening(size,dots,dancers,pairs)?pairs:null;
+    }
+    if(count>=size*size-3){
+      const target=root.WaltzShort.denseOpening({size,dots,dancers,arrows});
+      if(target&&!fixed.has(target.cell)){
+        const required=new Set(target.required);
+        const available=ordered.filter(c=>c!==target.cell);
+        available.sort((a,b)=>Number(required.has(b))-Number(required.has(a)));
+        const pairs=base.concat(available.slice(0,count-base.length).map(c=>[c,arrows[c]]));
+        if(opening(size,dots,dancers,pairs)?.joint.length)return pairs;
+      }
     }
     const spaced=attempt(protect);
     if(spaced)return spaced;
-    // With only a few hidden cells, preserve one shared landing and
-    // disclose its partners so that the same deduction still applies.
-    const target=dense??root.WaltzShort.denseOpening({size,dots,dancers,arrows});
-    if(target&&!fixed.has(target.cell)){
-      const required=new Set(target.required);
-      const available=ordered.filter(c=>c!==target.cell);
-      available.sort((a,b)=>Number(required.has(b))-Number(required.has(a)));
-      const pairs=base.concat(available.slice(0,count-base.length).map(c=>[c,arrows[c]]));
-      if(valid(pairs))return pairs;
-    }
-    const starts=new Set(dancers.flatMap(first));
-    for(const c of starts){
+    for(const c of new Set(dancers.flatMap(first))){
       if(fixed.has(c))continue;
       const alternative=attempt(new Set([c]));
       if(alternative)return alternative;
     }
     return null;
   }
-  function finish(size,dots,answer,pairs,reorder=false){
+
+  function finish(size,dots,answer,pairs,{reorder=false,checkProof=false}={}){
     if(answer.error)return answer;
     if(!pairs)return openingError();
     let {arrows,dancers}=answer;
     let early=opening(size,dots,dancers,pairs);
-    if(!early.joint.length)return openingError();
+    if(!early?.cells.length)return openingError();
     if(reorder){
       const first=new Set(early.pair);
       dancers=[...early.pair.map(id=>dancers.find(t=>t.id===id)),...dancers.filter(t=>!first.has(t.id))]
         .map((team,i)=>({...team,id:i+1,side:i%2}));
       early={...early,pair:early.pair.map((_,i)=>i+1)};
     }
-    return {puzzle:{size,dots,arrows,dancers,early,givens:pairs,inference:true,starts:[],goal:[-1,-1],ruleVersion}};
+    const puzzle={size,dots,arrows,dancers,early,givens:pairs,inference:true,starts:[],goal:[-1,-1],ruleVersion};
+    if(checkProof){
+      // Independently reconstruct all cells, starting only with what a player sees.
+      const failure={code:'proof',error:'这次没有得到能逐格复核的完整推理，请重试自动出题。'};
+      try{
+        const input={size,dots,dancers,givens:pairs,pair:early.pair,steps:early.steps};
+        const {start,path}=root.WaltzProof.explain(input);
+        if(!start.accepted?.length)return failure;
+        const known=new Map(pairs);
+        for(const step of [start,...path])for(const [cell,dir] of step.accepted){
+          if(arrows[cell]!==dir)return failure;
+          known.set(cell,dir);
+        }
+        if(known.size!==size*size)return failure;
+        puzzle.localCount=start.accepted.length+path.reduce((n,step)=>
+          n+(step.direct||step.local?step.accepted.length:0),0);
+      }catch(error){console.warn('推理复核未完成',error);return failure;}
+    }
+    return {puzzle};
   }
-  function makePuzzle(size,routes,dots,deadline,observedSplits,{centerDir,clueCount,givens:exact,preferred}){
+
+  function makePuzzle(size,routes,dots,deadline,observedSplits,config){
+    const {centerDir,clueCount,givens:exact,preferred,checkProof}=config;
     const solve=pairs=>validate(size,routes,dots,deadline,observedSplits,pairs);
-    // Loading must reproduce exactly the saved public information.
-    if(exact)return finish(size,dots,solve(exact),exact);
-    const center=centerIndex(size);
+    if(exact)return finish(size,dots,solve(exact),exact,{checkProof});
     let last;
     for(const dir of !clueCount?[undefined]:centerDir===undefined?turns:[centerDir]){
       const base=asPairs(size,dir);
       let result=solve(base);
-      // On hand-edited routes spend spare clues distinguishing real alternative
-      // solutions before distributing the rest. Preserve the old solution when
-      // changing only the number of disclosed arrows on the same puzzle.
       while(result.code==='multiple'&&base.length<clueCount&&Date.now()<deadline){
         const [a,b]=result.alternatives;
         const cell=a.findIndex((d,i)=>d!==b[i]);
@@ -363,7 +386,7 @@
       }
       if(!result.error){
         const pairs=selectClues(size,dots,result,base,clueCount);
-        result=finish(size,dots,pairs&&pairs.length>base.length?solve(pairs):result,pairs);
+        result=finish(size,dots,pairs&&pairs.length>base.length?solve(pairs):result,pairs,{checkProof});
       }
       if(result.puzzle||['coverage','length','pacing'].includes(result.code))return result;
       if(!last||result.code==='opening'||!last.code)last=result;
@@ -371,35 +394,132 @@
     }
     return last;
   }
-  function build({size,routes,dotCount,initialDots,observedSplits,centerDir,givens,clueCount=givens?.length??1,preferred}){
-    if(!validSize(size)||!validDotCount(size,dotCount))return {error:'请检查盘面边长和初始红点数量。'};
+
+  const validCast=n=>n===10||n===12;
+  function build({size,routes,initialDots,observedSplits,centerDir,givens,clueCount=givens?.length??1,preferred,teamCount,previousDots}){
+    if(!validSize(size))return {error:'请检查盘面边长。'};
+    // Old saved rounds can still be played. A newly edited round has a fixed cast.
+    if(teamCount!==undefined&&(!validCast(teamCount)||routes?.length!==teamCount))
+      return {error:'请选择 10 组或 12 组舞者，并为每组设置路线。'};
     if(!validCount(size,clueCount)||(givens!==undefined&&(!Array.isArray(givens)||givens.length!==clueCount)))
       return {error:`初始公开箭头数量须为 0–${maxClues(size)} 的整数。`};
-    const config={centerDir,clueCount,givens,preferred};
-    if(initialDots?.length===dotCount)return makePuzzle(size,routes,initialDots,Date.now()+validationMs,observedSplits,config);
+    const config={centerDir,clueCount,givens,preferred,checkProof:teamCount!==undefined};
+    if(initialDots)return makePuzzle(size,routes,initialDots,Date.now()+validationMs,observedSplits,config);
+
+    // On edited choreography try small changes to the previous layout first,
+    // then vary both density and positions. Never silently replace hand-drawn routes.
     const span=(size+1)**2,deadline=Date.now()+generationMs;
-    for(let trial=0;trial<150&&Date.now()<deadline;trial++){
-      const dots=shuffle(Array.from({length:span},(_,i)=>i)).slice(0,dotCount);
-      const last=makePuzzle(size,routes,dots,Math.min(Date.now()+1000,deadline),observedSplits,config);
+    const slots=Array.from({length:span},(_,i)=>i);
+    const rules=createWaltzRules(size),{blocked,deltas}=rules;
+    const teams=routes.map((points,index)=>{
+      const moves=points.slice(1).map(([x,y],i)=>deltas.findIndex(([dx,dy])=>
+        points[i][0]+dx===x&&points[i][1]+dy===y));
+      const split=[];
+      for(let i=3;i<points.length;i+=3)split.push(observedSplits?.[index]?.[i/3-1]??splitFor(points[i],moves[i-1],size));
+      return {id:index+1,points,moves,split};
+    });
+    const canReplay=teams.every(t=>t.moves.length&&!t.moves.includes(-1)&&t.split.every(d=>turns.includes(d)));
+    const seen=new Set();
+    for(let trial=0;trial<600&&Date.now()<deadline;trial++){
+      let dots;
+      if(previousDots&&trial%3!==2){
+        const set=new Set(previousDots);
+        for(const i of shuffle(slots).slice(0,1+trial%4))set.has(i)?set.delete(i):set.add(i);
+        dots=[...set];
+      }else{
+        // Adding a dot can introduce new collisions but cannot remove one.
+        // Keep a plausible board playable while packing a new red pattern.
+        const board=canReplay?(preferred?.slice()??Array.from({length:size*size},()=>Math.floor(Math.random()*4))):null;
+        if(board&&clueCount&&centerDir!==undefined)board[centerIndex(size)]=centerDir;
+        const target=Math.round(span*(.34+Math.random()*.22)),set=new Set();
+        for(const i of shuffle(slots)){
+          set.add(i);
+          if(teams.some(t=>t.moves[0]>=0&&blocked(set,t.points[0],t.moves[0]))||
+              (board&&teams.some(t=>rules.submissionTrace({dots:set,arrows:board},t).failure)))set.delete(i);
+          if(set.size===target)break;
+        }
+        dots=[...set];
+      }
+      const pattern=dots.slice().sort((a,b)=>a-b).join(',');
+      if(seen.has(pattern))continue;
+      seen.add(pattern);
+      const last=makePuzzle(size,routes,dots,Math.min(Date.now()+500,deadline),observedSplits,config);
       if(last.puzzle||['coverage','length','pacing'].includes(last.code)||/至少|超出|相邻|请设置|无法双分/.test(last.error))return last;
     }
-    return {error:'未找到同时满足前两步推理和全盘唯一解的初始激光，请调整路线或红点数。'};
+    return {error:'本次搜索暂未找到适合这些指定路线的红点布局。可调整路线、增加公开箭头，或点击「自动出题」同时编排路线和红点。'};
   }
-  function checked(candidate,limit,clueCount=1){
-    if(!candidate||candidate.dancers.length>limit)return null;
-    const {size,dots,dancers,arrows}=candidate;
-    const center=centerIndex(size);
-    const pairs=selectClues(size,dots,candidate,clueCount?[[center,arrows[center]]]:[],clueCount);
-    if(!pairs)return null;
-    const result=validate(size,dancers.map(t=>t.points),dots,Date.now()+validationMs,dancers.map(t=>t.split),pairs);
-    return finish(size,dots,result,pairs,true).puzzle??null;
+
+  // A candidate is only a proposed choreography. Re-solve using the exact
+  // requested clues, adding distinguishing clues within the budget if needed.
+  function certify(candidate,clueCount,checkProof=true,allowExtra=false){
+    const {size,dots,dancers,arrows,requiredCells=[]}=candidate;
+    const routes=dancers.map(t=>t.points),splits=dancers.map(t=>t.split);
+    const fixed=new Set(clueCount?[centerIndex(size)]:[]);
+    for(const c of requiredCells)fixed.add(c);
+    const deadline=Date.now()+validationMs;
+    while(fixed.size<arrows.length&&(allowExtra||fixed.size<=clueCount)&&Date.now()<deadline){
+      const base=Array.from(fixed,c=>[c,arrows[c]]);
+      const pairs=selectClues(size,dots,candidate,base,Math.max(clueCount,fixed.size));
+      if(!pairs)return null;
+      const result=validate(size,routes,dots,deadline,splits,pairs);
+      if(!result.error)return finish(size,dots,result,pairs,{reorder:true,checkProof}).puzzle??null;
+      if(result.code!=='multiple'||(!allowExtra&&fixed.size===clueCount))return null;
+      const other=result.alternatives.find(a=>a.some((d,i)=>d!==arrows[i]));
+      if(!other)return null;
+      fixed.add(other.findIndex((d,i)=>d!==arrows[i]));
+    }
+    return null;
   }
-  function generate({size=5,dotCount=16,maxTeams:limit=20,centerDir,clueCount=1}={}){
-    if(!validSize(size)||!validDotCount(size,dotCount)||!validCount(size,clueCount)||
-      !Number.isInteger(limit)||limit<2||limit>maxTeams||
-      (clueCount>0&&centerDir!==undefined&&!turns.includes(centerDir)))return null;
-    return checked(root.WaltzShort.generate({size,dotCount,maxTeams:limit,centerDir,clueCount}),limit,clueCount);
+  function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid}={}){
+    if(!validSize(size)||!validCount(size,clueCount)||!validCast(teamCount)||
+        (clueCount>0&&centerDir!==undefined&&!turns.includes(centerDir)))return {error:'请检查盘面、公开箭头和舞队数量。'};
+    // Ten regular landings plus up to three pairs of split feet, and a start.
+    const limit=teamCount*(maxSteps+2*Math.floor(maxSteps/3));
+    if(size*size>limit+Math.min(teamCount,clueCount))
+      return {code:'capacity',error:`${teamCount} 组每组最多走 10 步，连同双分点地和公开起点，最多能给 ${limit+Math.min(teamCount,clueCount)} 格提供信息。当前盘面有 ${size*size} 格，请缩小盘面。`};
+    // Prefer fresh boards, joint openings, and deductions that can be
+    // checked locally. Stop after a few successes to keep the editor responsive.
+    let best=null,bestScore=-Infinity,successes=0;
+    const chooseBy=Date.now()+1000;
+    const alternatives=[];
+    function suggest(candidate){
+      if(candidate.dancers.length!==teamCount)return;
+      alternatives.push(candidate);
+      alternatives.sort((a,b)=>a.requiredCells.length-b.requiredCells.length);
+      alternatives.length=Math.min(4,alternatives.length);
+    }
+    const config={size,teamCount,centerDir,clueCount,suggest};
+    function accept(candidate){
+      if(!candidate||candidate.size!==size||candidate.dancers.length!==teamCount||
+          (clueCount&&centerDir!==undefined&&candidate.arrows[centerIndex(size)]!==centerDir))return null;
+      const same=avoid&&candidate.dots.length===avoid.length&&candidate.dots.every(d=>avoid.includes(d));
+      if(best&&Date.now()>=chooseBy)return best;
+      const checked=certify(candidate,clueCount);
+      if(!checked){if(candidate.requiredCells)suggest(candidate);return null;}
+      const score=(same?-10:0)+(checked.early.joint.length?2:0)+checked.localCount/(size*size-clueCount);
+      if(score>bestScore){best=checked;bestScore=score;}
+      return ++successes>=3||Date.now()>=chooseBy||score===3?best:null;
+    }
+    const wide=size>=9&&root.WaltzWide;
+    if(wide&&!wide.supports(size,teamCount))
+      return {code:'layout',error:`自动出题暂不支持 ${size} × ${size}、${teamCount} 组的组合。可以手动编排并验证，或缩小盘面。`};
+    const puzzle=(wide?wide:root.WaltzShort).candidates(config,accept)??best;
+    if(puzzle)return {puzzle};
+    // Never change the requested count silently. Offer only an alternative
+    // that has independently passed the same uniqueness and proof checks.
+    let alternative;
+    for(const [i,candidate] of alternatives.entries()){
+      const needed=Math.max(1,clueCount,candidate.requiredCells.length);
+      // On a large floor, leave fewer cells hidden on subsequent attempts
+      // if the initial set of necessary clues still permits other solutions.
+      const extra=size>=9?Math.floor((size*size-needed)*[0,.32,.55,.75][i]):0;
+      alternative=certify(candidate,needed+extra,true,true);
+      if(alternative)break;
+    }
+    if(alternative?.givens.length===clueCount)return {puzzle:alternative};
+    return {code:'search',alternative,error:`本次搜索暂未找到符合 ${size} × ${size}、${teamCount} 组、公开 ${clueCount} 格的唯一解题目。原题已保留，可重试或调整设置。`};
   }
-  function defaultPuzzle(){return checked(root.WaltzShort.defaultPuzzle(),maxTeams);}
-  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,minSteps,maxSteps,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
+  const generate=config=>createRound(config).puzzle??null;
+  function defaultPuzzle(){return certify(root.WaltzShort.defaultPuzzle(),1,false);}
+  root.WaltzInference={generate,createRound,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,minSteps,maxSteps,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
 })(globalThis);

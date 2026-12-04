@@ -201,7 +201,7 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 #export-preview{display:block;width:auto;height:auto;max-width:100%;max-height:52dvh;margin:auto;background:white;border-radius:6px;aspect-ratio:auto}
 .export-actions button{flex:1;padding:11px 10px}
 @media(max-width:1120px){.masthead{flex-wrap:wrap}.header-tools{flex-wrap:wrap}}
-#center-dir{min-width:0;padding:6px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px}
+#center-dir,#team-count{min-width:0;padding:6px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px}
 #generate-puzzle[inert] .route-settings{opacity:.6}
 #generate-status:not(:empty){position:sticky;bottom:0;padding:8px;background:var(--panel);z-index:2}
 
@@ -210,3 +210,10 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 .draw-heading{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-right:70px;margin-bottom:12px}
 .draw-heading h2{margin:0}
 #draw-proof{padding:6px 12px;font-size:.9rem}
+
+/* Keep generation and its result together, above the optional route editor. */
+.generate-form .draft-summary{grid-column:1/-1;margin:4px 0 0;border-top:1px solid #354761;padding-top:12px;color:var(--text);font-weight:650}
+.generate-form .generate-actions{justify-content:flex-start;flex-wrap:wrap}
+#generate-status{margin:0;min-height:0;color:var(--cyan)}
+#generate-status:empty{display:none}
+#team-count{width:100%}

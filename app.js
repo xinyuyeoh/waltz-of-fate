@@ -7,10 +7,10 @@
     if(saved?.ruleVersion>=3&&saved.ruleVersion<=inference.ruleVersion&&saved.dancers){
       const size=saved.size??10;
       const {puzzle:checked}=inference.build({size,routes:saved.dancers.map(t=>t.points),
-        dotCount:saved.dots.length,initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
+        initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
         givens:inference.givens(saved)});
       if(!checked)previousPuzzleRejected=true;
-      else puzzle={...checked,maxTeams:saved.maxTeams};
+      else puzzle=checked;
     }
   }catch{}
   puzzle??=inference.defaultPuzzle();
@@ -438,7 +438,7 @@
   }
 
   const settings=get('settings');
-  const dotCount=get('dot-count');
+  const teamCount=get('team-count');
   const sizeInput=get('board-size');
   const routeTeam=get('route-team');
   const routeGrid=get('route-grid');
@@ -446,8 +446,8 @@
   const keepLasers=get('keep-lasers');
   const report=get('generate-status');
   const generateRoutes=get('route-generate');
-  const maxTeams=get('max-teams'),centerInput=get('center-dir'),clueInput=get('clue-count');
-  const addTeam=get('route-add'),removeTeam=get('route-remove');
+  const centerInput=get('center-dir'),clueInput=get('clue-count');
+  let extraRoutes=[];
   let routes,draftSplits,draftSize,draftDots,draftPuzzle,task;
   const chosenCenter=()=>!clueInput.valueAsNumber||centerInput.value===''?undefined:Number(centerInput.value);
   function updatePicker(index=0){
@@ -462,22 +462,29 @@
     const i=inference.centerIndex(draftSize),dir=chosenCenter()??(keepLasers.checked?draftPuzzle?.arrows[i]:undefined);
     const remaining=clueInput.validity.valid?`本题需填 ${draftSize**2-count} 格。`:'';
     get('clue-hint').textContent=`可设 0–${max} 格。0 不公开，1 公开中心，更多由程序分散选取。${remaining}`;
-    get('center-hint').textContent=centerInput.disabled?'中心格也由选手推理。若原题无法通过校验，请点「生成全部路线」。':
+    get('center-hint').textContent=centerInput.disabled?'中心格也由选手推理。若原题无法通过校验，请点「自动出题」。':
       `${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 计入公开数量${draftSize%2?'。':'，取中央四格的左上格。'}`;
-    addTeam.disabled=routes.length>=maxTeams.valueAsNumber||routes.length>=inference.maxTeams;
-    removeTeam.disabled=routes.length<=2;
+    get('draft-summary').textContent=`路线草稿 · ${routes.length} 组 · ${draftDots?draftDots.length+' 个初始红点':'红点待生成'}`;
   }
-  maxTeams.addEventListener('input',updateLimits);
+  function resizeCast(){
+    const n=Number(teamCount.value);
+    if(routes.length>n){
+      extraRoutes=routes.slice(n).map((path,i)=>[path,draftSplits[n+i]]);
+      routes.length=draftSplits.length=n;
+    }
+    while(routes.length<n){
+      const [path,split]=extraRoutes.shift()??[[],[]];
+      routes.push(path);draftSplits.push(split);
+    }
+    updatePicker(Number(routeTeam.value)||0);
+    showRoute();
+  }
+  teamCount.addEventListener('change',()=>{
+    resizeCast();
+    report.textContent='已调整草稿队数。点击「自动出题」重新编排全体舞队，也可以手动编辑路线。';
+  });
   clueInput.addEventListener('input',()=>{clearReport();updateLimits();});
   centerInput.addEventListener('change',()=>{clearReport();updateLimits();});
-  addTeam.addEventListener('click',()=>{
-    routes.push([]);draftSplits.push([]);updatePicker(routes.length-1);clearReport();showRoute();
-  });
-  removeTeam.addEventListener('click',()=>{
-    const i=Number(routeTeam.value);
-    routes.splice(i,1);draftSplits.splice(i,1);updatePicker(i);clearReport();showRoute();
-  });
-
   get('export-routes').addEventListener('click',()=>{
     const selected=verification?.teams[0].id??view?.id??manualFollow??active[0]?.id;
     WaltzRouteExport.open(puzzle.size,teams,selected,false);
@@ -521,7 +528,7 @@
       }
       button.setAttribute('aria-label',`第 ${y+1} 行第 ${x+1} 列${steps?`，步骤 ${steps.join('、')}`:''}`);
       button.addEventListener('click',()=>{
-        if(path.length>inference.maxSteps){report.textContent='每队最多走 10 步。可先撤销一步或增加舞队。';return;}
+        if(path.length>inference.maxSteps){report.textContent='每队最多走 10 步。可先撤销一步。';return;}
         const last=path.at(-1);
         if(last&&Math.abs(last[0]-x)+Math.abs(last[1]-y)!==1){
           report.textContent='请点击与当前最后一格相邻的格子。';
@@ -556,35 +563,34 @@
       return label;
     }));
     get('route-undo').disabled=get('route-clear').disabled=!path.length;
-    keepLasers.disabled=!draftDots||Number(dotCount.value)!==draftDots.length;
+    keepLasers.disabled=!draftDots;
   }
 
   settingsButton.addEventListener('click',()=>{
     draftSize=sizeInput.value=puzzle.size;
     draftSize=Number(draftSize);
-    dotCount.max=String((draftSize+1)**2);
-    dotCount.value=puzzle.dots.length;
+    extraRoutes=[];
     report.textContent='';
     routes=puzzle.dancers.map(team=>team.points.map(point=>[...point]));
     draftSplits=puzzle.dancers.map(team=>team.split.slice());
     draftDots=puzzle.dots;
     keepLasers.checked=true;
-    maxTeams.value=puzzle.maxTeams??Math.max(20,routes.length);
+    teamCount.value=routes.length>10?'12':'10';
     centerInput.value='';
     draftPuzzle=puzzle;
     clueInput.value=String(puzzle.givens.length);
     updatePicker();
-    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · ${clueLabel(puzzle)}`;
-    showRoute();
+    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)}`;
+    resizeCast();
     settings.showModal();
+    settings.scrollTop=0;
   });
   sizeInput.addEventListener('change',()=>{
     if(!sizeInput.checkValidity())return;
     const next=Number(sizeInput.value);
     if(next===draftSize)return;
     draftSize=next;
-    dotCount.max=String((next+1)**2);
-    if(Number(dotCount.value)>Number(dotCount.max))dotCount.value=dotCount.max;
+    extraRoutes=[];
     routes=routes.map(path=>{
       const outside=path.findIndex(([x,y])=>x>=next||y>=next);
       return outside<0?path:path.slice(0,outside);
@@ -593,16 +599,10 @@
     clearReport();draftPuzzle=null;draftDots=null;
     if(clueInput.valueAsNumber>inference.maxClues(next))clueInput.value=String(inference.maxClues(next));
     keepLasers.checked=false;
-    report.textContent='尺寸已调整。可编辑现有路线或生成全部路线。';
+    report.textContent='尺寸已调整。点击「自动出题」重新编排，或手动编辑路线。';
     showRoute();
   });
   keepLasers.addEventListener('change',()=>{clearReport();updateLimits();});
-  dotCount.addEventListener('input',()=>{
-    clearReport();
-    if(draftDots&&Number(dotCount.value)!==draftDots.length)keepLasers.checked=false;
-    keepLasers.disabled=!draftDots||Number(dotCount.value)!==draftDots.length;
-    updateLimits();
-  });
   routeTeam.addEventListener('change',()=>{report.textContent='';showRoute();});
   get('route-undo').addEventListener('click',()=>{
     const i=Number(routeTeam.value);
@@ -622,7 +622,7 @@
   // Standalone source files opened via file:// cannot import sibling scripts in a worker.
   function runEngine(method,config){
     const modules=[...document.scripts].filter(s=>s.dataset.engine!==undefined||
-      /\/(rules|early|short-routes|generator|proof-engine)\.js(?:\?|$)/.test(s.src));
+      /\/(rules|early|short-routes|wide-routes|propagation|generator|proof-engine)\.js(?:\?|$)/.test(s.src));
     const local=location.protocol==='file:'&&modules.some(s=>s.src);
     if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
     const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
@@ -643,7 +643,8 @@
   settings.addEventListener('close',()=>task?.cancel());
   async function run(method,config){
     editor.inert=true;
-    report.textContent='正在检查前两步能否联合推理，以及整盘是否只有一套答案。关闭窗口可取消。';
+    report.textContent=method==='createRound'?'正在匹配红点、编排路线并逐格验证唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
+    report.scrollIntoView({block:'nearest'});
     try{
       task=runEngine(method,config);
       const result=await task.promise;
@@ -653,13 +654,42 @@
     }finally{task=null;editor.inert=false;}
   }
   generateRoutes.addEventListener('click',async()=>{
-    if(task||!sizeInput.reportValidity()||!dotCount.reportValidity()||!maxTeams.reportValidity()||!clueInput.reportValidity())return;
-    const next=await run('generate',{size:draftSize,dotCount:dotCount.valueAsNumber,
-      maxTeams:maxTeams.valueAsNumber,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber});
-    if(!next){
-      if(settings.open&&report.textContent.startsWith('正在'))report.textContent='未找到满足前两步联合推理、每队 5–10 步且全盘唯一的题。可提高舞队上限、调整红点数量或重试。';
+    if(task||!editor.reportValidity())return;
+    const result=await run('createRound',{size:draftSize,teamCount:Number(teamCount.value),
+      centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber,avoid:draftDots});
+    if(!result)return;
+    if(result.error){
+      report.textContent=result.error;
+      if(result.alternative){
+        const next=result.alternative,more=document.createElement('button');
+        more.type='button';more.className='quiet';
+        more.textContent=`载入已验证的备选题（公开 ${next.givens.length} 格）`;
+        more.onclick=()=>{centerInput.value='';clueInput.value=String(next.givens.length);loadDraft(next);};
+        report.append(document.createElement('br'),more);
+      }
+      if(draftSize>=8&&draftSize<=13&&teamCount.value==='10'){
+        const larger=document.createElement('button');
+        larger.type='button';larger.className='quiet';larger.textContent='保留盘面和公开数量，改用 12 组出题';
+        larger.onclick=()=>{teamCount.value='12';teamCount.dispatchEvent(new Event('change'));generateRoutes.click();};
+        report.append(document.createElement('br'),larger);
+      }
+      if(draftSize>8&&clueInput.valueAsNumber<=inference.maxClues(8)){
+        const retry=document.createElement('button');
+        retry.type='button';retry.className='quiet';
+        retry.textContent='保留队数和公开数量，改用 8 × 8 出题';
+        retry.onclick=()=>{
+          sizeInput.value='8';
+          sizeInput.dispatchEvent(new Event('change'));
+          generateRoutes.click();
+        };
+        report.append(document.createElement('br'),retry);
+      }
       return;
     }
+    loadDraft(result.puzzle);
+  });
+  function loadDraft(next){
+    extraRoutes=[];
     routes=next.dancers.map(team=>team.points.map(point=>[...point]));
     draftSplits=next.dancers.map(team=>team.split.slice());
     draftDots=next.dots;
@@ -667,18 +697,19 @@
     keepLasers.checked=true;
     updatePicker();
     const lengths=routes.map(r=>r.length-1);
-    report.textContent=`已生成 ${routes.length} 队，每队 ${Math.min(...lengths)}–${Math.max(...lengths)} 步，${clueLabel(next)}，全盘唯一。点击「验证并使用」换题。`;
+    report.textContent=`已生成 ${routes.length} 组，每组 ${Math.min(...lengths)}–${Math.max(...lengths)} 步，自动配置 ${next.dots.length} 个红点。${next.early.pair.map(idLabel).join("、")} 号前 ${next.early.steps} 步可推得新箭头，全盘唯一。点击「验证并使用」换题。`;
     showRoute();
-  });
+  }
+  get('apply-edits').addEventListener('click',()=>editor.requestSubmit());
   editor.addEventListener('submit',async event=>{
     event.preventDefault();
     if(task)return;
-    if(routes.length>maxTeams.valueAsNumber){report.textContent='当前路线数超过舞队上限。请提高上限、移除多余舞队或重新生成。';return;}
+    report.scrollIntoView({block:'nearest'});
     const invalid=routes.findIndex((path,i)=>inference.lengthError(path,i+1));
     if(invalid!==-1){
       routeTeam.value=String(invalid);
       showRoute();
-      report.textContent=inference.lengthError(routes[invalid],invalid+1);
+      report.textContent=inference.lengthError(routes[invalid],invalid+1)+' 也可点击「自动出题」生成全部路线。';
       routeTeam.focus();
       return;
     }
@@ -689,17 +720,17 @@
       JSON.stringify(routes)===JSON.stringify(source.dancers.map(t=>t.points))&&
       JSON.stringify(draftSplits)===JSON.stringify(source.dancers.map(t=>t.split));
     const result=await run('build',{
-      size:draftSize,routes,dotCount:dotCount.valueAsNumber,observedSplits:draftSplits,
-      centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferred:source?.arrows,
-      initialDots:keepLasers.checked&&draftDots?.length===dotCount.valueAsNumber?draftDots:undefined
+      size:draftSize,routes,teamCount:Number(teamCount.value),observedSplits:draftSplits,
+      centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferred:draftPuzzle?.arrows,
+      initialDots:keepLasers.checked?draftDots:undefined,previousDots:draftDots
     });
     if(!result)return;
     if(result.error){
       report.textContent=result.error;
-      if(['multiple','coverage'].includes(result.code))report.textContent+=' 可增加公开数量或点击「生成全部路线」重新出题。';
+      if(['multiple','coverage'].includes(result.code))report.textContent+=' 可增加公开数量或点击「自动出题」重新出题。';
       return;
     }
-    puzzle={...result.puzzle,maxTeams:maxTeams.valueAsNumber};
+    puzzle=result.puzzle;
     teams.splice(0,teams.length,...puzzle.dancers);
     mountBoards();
     mountRoster();

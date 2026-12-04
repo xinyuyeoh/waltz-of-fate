@@ -14,7 +14,7 @@
   function solve(size,dots,given,paths,deadline){
     return root.WaltzInference.validate(size,paths.map(p=>p.points),dots,deadline,paths.map(p=>p.split),given);
   }
-  function search(size,dots,arrows,maxTeams,deadline,clueCount){
+  function search(size,dots,arrows,maxTeams,deadline,clueCount,flexible=false){
     const {minSteps:minimum,maxSteps:limit}=root.WaltzInference;
     const rules=createWaltzRules(size);
     const {lattice:L,deltas,splitFeet,splitBlock,splitSweep,sweepsLanding,blocked}=rules;
@@ -123,6 +123,36 @@
     }
     const need=new Set(center>=0?[centerToken]:[]);
     for(let c=0;c<n;c++)if(c!==center)for(const d of dirs)if(d!==arrows[c])need.add(c*4+d);
+    if(flexible){
+      // Every tile must be visited. If even a one-arrow substitution survives,
+      // that tile must be a clue. Reserve the rest of the requested clues for
+      // the caller, which checks for correlated changes to several arrows.
+      const mandatory=new Set([...need].filter(t=>!counts[t]).map(t=>Math.floor(t/4)));
+      if((center>=0&&!counts[centerToken])||mandatory.size+Number(center>=0)>clueCount)return null;
+      for(let pass=0;pass<6&&Date.now()<deadline;pass++){
+        const covered=new Set(),left=new Set(need),chosen=[];
+        while(chosen.length<maxTeams){
+          let best=null,high=0;
+          for(const p of pool){
+            let score=covered.has(p.cells[0])?0:1;
+            for(const c of p.visited)if(!covered.has(c))score+=1.8;
+            for(const [t] of p.evidence)if(left.has(t))score+=counts[t]**-.35;
+            score*=.85+Math.random()*.30;
+            if(score>high){best=p;high=score;}
+          }
+          if(!best)break;
+          chosen.push(best);covered.add(best.cells[0]);
+          for(const c of best.visited)covered.add(c);
+          for(const [t] of best.evidence)left.delete(t);
+        }
+        if(covered.size<n)continue;
+        const missing=new Set([...left].map(t=>Math.floor(t/4)));
+        if(missing.size+Number(center>=0)>clueCount)continue;
+        const dancers=chosen.map(({points,moves,split},i)=>({id:i+1,side:i%2,points,moves,split}));
+        return {size,dots,arrows,dancers,requiredCells:[...missing]};
+      }
+      return null;
+    }
     if([...need].some(t=>!counts[t]))return null;
 
     // A starting tile itself carries no constraint, so equivalent first-two
@@ -379,5 +409,174 @@
     }
     return sample(size,dotCount,rand(4),maxTeams,centerDir,clueCount);
   }
-  root.WaltzShort={generate,sample,denseOpening,defaultPuzzle:()=>sample(5,16)};
+  // Fixed-cast layouts carry a complete legal board only as a proposal. The
+  // caller must verify uniqueness and reconstruct the proof with the actual clues.
+  const layouts=[
+    {"size":5,"dots":[1,4,28,24,25,11,22,26,18,34,29,27,8,9,0,16],"arrows":"1312301010002120022101120","routes":[[[2,2],"12323","0"],[[3,3],"03223","1"],[[4,0],"332121","12"],[[2,4],"33000","2"],[[3,2],"2323001030","011"],[[4,2],"003222","01"],[[1,3],"11100","2"],[[1,3],"12100","0"],[[4,3],"03333","2"],[[1,2],"01123","1"]]},
+    {"size":5,"dots":[18,15,5,6,14,8,11,28,17,9,31,0,3],"arrows":"3012222020210022300322333","routes":[[[4,0],"33232","2"],[[3,1],"01222","2"],[[4,4],"032330011","031"],[[0,2],"01012","0"],[[0,3],"011110032","120"],[[3,2],"323211103","003"],[[4,1],"032322","11"],[[1,2],"10032","0"],[[3,0],"223230","11"],[[4,2],"03221","0"]]},
+    {"size":5,"dots":[14,33,24,30,16,3,15,11,10,8,32,5,23,26,25,6],"arrows":"2233123023003013100110123","routes":[[[2,3],"30001","0"],[[0,4],"10110","2"],[[4,3],"23000","0"],[[3,3],"1233030301","032"],[[2,3],"101003","20"],[[4,3],"033233211","120"],[[3,3],"03032","1"],[[4,3],"23303","0"],[[1,3],"0100121","10"],[[0,2],"101012","13"]]},
+    {"size":5,"dots":[2,3,25,10,16,6,24,9,18,20,21,1,27,7,30,33],"arrows":"1101121131320033130202231","routes":[[[2,2],"01222","2"],[[2,0],"22223","2"],[[0,2],"210010121","002"],[[2,0],"233221","20"],[[4,4],"301003","22"],[[2,1],"032222100","203"],[[0,2],"21011123","32"],[[4,4],"33030","2"],[[1,4],"30110","2"],[[4,4],"300322","30"]]},
+    {"size":5,"dots":[26,32,22,33,2,16,19,27,18,25,11,6,7,23,31,29],"arrows":"3012320121311023331100123","routes":[[[4,4],"0033300","20"],[[4,1],"23321","2"],[[1,2],"032221","20"],[[0,2],"100112322","000"],[[4,3],"2330001","00"],[[1,2],"12100","0"],[[4,1],"032321","33"],[[4,4],"30033","3"],[[0,3],"21111","0"],[[4,1],"2323300103","000"]]},
+    {"size":6,"dots":[32,47,44,9,27,33,35,40,12,26,25,42,24,34,6,30,7,5,11,4,36,19,15,39,17,43,38,13],"arrows":"032131331130100212310200311221301033","routes":[[[2,3],"3221010103","022"],[[1,2],"221211030","302"],[[2,2],"01122221","10"],[[2,1],"230322112","020"],[[0,0],"11210112","00"],[[3,1],"330112221","000"],[[0,2],"110103","00"],[[3,1],"2223000301","200"],[[3,0],"221103","32"],[[4,2],"33332","3"]]},
+    {"size":6,"dots":[35,34,25,3,43,23,33,0,45,40,24,37,41,10,46,42,4,28,15,8,14,31,17,26,48],"arrows":"012303133022230023222313122101210331","routes":[[[4,5],"103033300","220"],[[4,2],"1033303321","202"],[[0,3],"122301","01"],[[4,0],"12322122","02"],[[0,5],"110103","23"],[[4,3],"32123","1"],[[5,1],"322103323","211"],[[3,3],"123230","02"],[[5,3],"03030","2"],[[4,2],"003233","00"]]},
+    {"size":6,"dots":[31,46,0,29,22,1,18,36,7,45,30,48,9,42,47,40,15,2,13,33,16,32,27,19],"arrows":"310212131012013011312313100302101232","routes":[[[4,2],"1233003303","020"],[[4,4],"3233301","02"],[[5,2],"223003","20"],[[3,5],"033030","12"],[[5,4],"03321233","00"],[[4,2],"330301112","003"],[[5,5],"00300301","03"],[[0,3],"21000","3"],[[0,0],"22121","3"],[[5,3],"30103","2"]]},
+    {"size":6,"dots":[15,40,29,34,14,28,0,27,17,19,42,45,1,30,3,31,2,16,33,32,13,5,43,37,20,46],"arrows":"213002022131033131031233231200031230","routes":[[[4,5],"010033222","230"],[[4,1],"103333","00"],[[4,2],"232233012","100"],[[0,3],"0012101033","000"],[[0,1],"121232210","003"],[[4,5],"103032","01"],[[4,2],"3322300","00"],[[2,3],"30010","2"],[[5,5],"03001","2"],[[3,0],"322330","32"]]},
+    {"size":6,"dots":[2,40,21,47,24,5,15,19,39,18,36,8,3,10,37,14,43,6,17,31,38,42,45,48,13],"arrows":"210102011012032000022011230120031200","routes":[[[1,2],"101112232","220"],[[2,0],"222122330","201"],[[1,2],"3011110123","202"],[[2,0],"321222112","320"],[[1,4],"012230","23"],[[1,1],"122121103","222"],[[2,4],"330001103","200"],[[5,0],"22321","3"],[[1,3],"030101","20"],[[1,0],"12232","3"]]},
+    {"size":7,"dots":[34,22,31,18,23,38,33,44,60,1,55,30,24,15,58,42,40,28,0,62,4,54,7,13,12,32,21,35,10,20,49],"arrows":"2301113321111132332310310103212120121012330023011","routes":[[[3,0],"2111233333","211"],[[1,0],"1122330111","113"],[[0,6],"1003211123","230"],[[1,6],"1011103333","211"],[[0,1],"2103012111","201"],[[3,3],"2101222301","310"],[[1,1],"2210011110","312"],[[1,1],"2212330011","321"],[[1,0],"2111222100","331"],[[4,6],"1000332300","303"]]},
+    {"size":7,"dots":[5,28,62,55,51,16,41,14,31,40,27,10,3,54,44,58,46,53,12,33,4,42,1,13,30,23,36,17,19,48,39],"arrows":"3003203130301231002012103232331133131211231112032","routes":[[[1,0],"1122332222","322"],[[3,1],"1211232221","110"],[[6,1],"0323233322","201"],[[1,0],"1223223212","321"],[[2,0],"2222122103","023"],[[0,0],"2112223000","223"],[[1,3],"2112112100","002"],[[1,5],"1000030121","010"],[[5,0],"1222321232","223"],[[1,1],"2112233322","132"]]},
+    {"size":7,"dots":[25,34,0,41,30,27,48,49,3,16,29,19,57,18,32,14,31,52,58,42,28,4,55,6,46,56,51,61,11,44,47],"arrows":"3123231000322010101020230001231230013223121311201","routes":[[[2,6],"3001112233","130"],[[5,6],"1030303000","330"],[[0,0],"1221033212","012"],[[4,6],"1000000122","302"],[[3,4],"2333011103","132"],[[4,3],"2233321111","300"],[[3,0],"1123222323","033"],[[5,6],"1030300300","331"],[[3,3],"1121030030","331"],[[2,0],"3322111232","231"]]},
+    {"size":7,"dots":[40,0,62,33,55,4,35,6,29,54,48,50,12,42,21,11,13,37,25,45,17,32,15,9,43,58,19,2,56,57,16],"arrows":"2230132230120103333123000232110121131222002300302","routes":[[[2,0],"2332122112","230"],[[3,1],"2230011012","200"],[[2,0],"2221100112","302"],[[6,3],"2233233000","101"],[[2,5],"2100001112","112"],[[2,0],"2232321212","123"],[[4,6],"1000033332","011"],[[1,6],"3011000010","330"],[[2,1],"3011121222","020"],[[2,0],"2322211112","133"]]},
+    {"size":7,"dots":[51,2,30,13,63,35,12,46,6,15,0,25,54,52,18,41,48,36,38,14,22,55,43,11,8,32,16,37,20,26,19],"arrows":"3022301111233211222131300230320222022001022321202","routes":[[[2,0],"1222112210","122"],[[6,1],"2230003232","000"],[[2,3],"223300122","323"],[[5,4],"2333000123","113"],[[1,0],"1211222211","023"],[[2,0],"1223003321","102"],[[4,6],"1033332100","121"],[[1,0],"2110121122","032"],[[2,0],"2123330122","222"],[[2,6],"1010330322","133"]]},
+    {"size":7,"dots":[8,15,13,40,41,53,14,17,55,28,31,5,2,18,46,7,4,22,38,27,33,57,54,51,36,35,26,29,61,39,25],"arrows":"2232310223102003123201013300123202020213032320300","routes":[[[2,0],"3321222123","203"],[[0,2],"2211210121","231"],[[5,6],"1000033211","221"],[[5,6],"1033033230","023"],[[5,3],"3323330100","323"],[[3,1],"2300323212","311"],[[5,6],"1032300000","013"],[[6,2],"0330322221","031"],[[6,1],"2323322230","210"],[[0,0],"2111110123","022"]]},
+    {"size":7,"dots":[23,38,48,52,58,61,25,21,20,24,44,37,3,4,45,32,36,14,22,19,39,26,17,56,62,28,55,13,2,34,42],"arrows":"0123120101001311122133233002320220300010131010311","routes":[[[3,4],"2101003010","213"],[[0,0],"1122233221","302"],[[4,6],"0110300100","202"],[[3,6],"1032300112","131"],[[0,1],"2111110033","310"],[[2,2],"2323010001","230"],[[2,4],"2330001003","220"],[[0,0],"1121222123","311"],[[0,0],"1121110332","310"],[[2,3],"2121100000","213"]]},
+    {"size":8,"dots":[75,64,42,56,71,78,2,47,33,74,22,70,26,69,66,4,28,3,24,39,49,53,55,1,65,5,20,21,29,6,50,52,44,23,12,80,11,48,73,58],"arrows":"1200301021032101121132000320010020102122320220331102121311132021","routes":[[[7,5],"3301223332","301"],[[5,2],"2303322122","213"],[[5,2],"2210000323","132"],[[1,4],"2221100122","021"],[[3,0],"1221112332","123"],[[5,3],"2321101222","122"],[[0,1],"0121223221","201"],[[6,5],"1232333301","002"],[[4,3],"2232333000","012"],[[1,3],"3011010323","033"],[[7,1],"2333332322","223"],[[0,0],"2121122221","231"]]},
+    {"size":8,"dots":[68,66,74,44,18,58,45,24,16,77,60,42,29,1,21,17,19,20,40,4,57,49,15,53,41,9,25,47,73,13,51,59,0,39,36,46,28,61,43,55],"arrows":"3103232213132333132132220330220023031211301212302022300313313230","routes":[[[0,6],"1010000323","001"],[[3,1],"2122110333","033"],[[5,2],"2210003230","113"],[[5,0],"3322323003","231"],[[4,2],"1033332223","330"],[[4,3],"1012322212","301"],[[0,0],"1212230301","002"],[[2,6],"0123230010","100"],[[5,0],"1123232211","211"],[[4,2],"2211123000","221"],[[6,4],"2233230011","101"],[[0,3],"2212211110","300"]]},
+    {"size":8,"dots":[12,40,16,47,50,37,32,6,1,25,43,45,2,19,42,68,13,79,5,51,27,71,78,46,33,60,28,73,24,67,72,48,35,63,14,64,65,75,4,57,21,70,76],"arrows":"2220210130303001321310112130001300102032300121302030221122033300","routes":[[[0,6],"0101212323","100"],[[7,4],"2330000103","110"],[[4,1],"3332122233","312"],[[5,7],"3300330321","222"],[[6,0],"1222323221","201"],[[5,6],"0321110033","122"],[[5,6],"0303000303","310"],[[2,2],"2301033222","012"],[[7,4],"332323332","230"],[[4,5],"1030003012","230"],[[4,4],"2121030001","230"],[[4,1],"3333211230","203"]]},
+    {"size":8,"dots":[64,60,29,37,48,55,74,0,77,50,66,51,7,43,12,40,24,31,17,6,72,22,9,23,2,27,38,47,79,80,67,45,35,14,49,70,59,13,8,56,61,76,10,54],"arrows":"2230303031100300203001021322222012232332110131311222200330321301","routes":[[[0,7],"0010001121","123"],[[1,0],"3221012223","211"],[[7,1],"0333321111","011"],[[4,0],"1123223210","113"],[[7,3],"2323323323","310"],[[5,0],"2211233233","331"],[[5,7],"103012123","130"],[[2,6],"0111211030","120"],[[2,2],"2322232101","021"],[[0,1],"2212211221","030"]],"requiredCells":[27]},
+    {"size":8,"dots":[63,79,47,23,18,57,1,54,50,9,8,15,30,27,43,34,46,5,2,68,52,39,38,48,75,77,78,22,62,16,28,20,12,74,41,33,32,17,60,53,14,42,56,6],"arrows":"3312202213201213020103333013131010230330321113100303030310030131","routes":[[[3,6],"3012123303","103"],[[3,0],"3322223210","133"],[[7,5],"2301033222","013"],[[2,0],"2233011111","330"],[[3,5],"2112103000","110"],[[6,5],"1030330030","113"],[[1,6],"2300100111","213"],[[7,4],"0033011033","030"],[[3,7],"1000332230","001"],[[1,0],"1112111233","021"]]},
+    {"size":8,"dots":[64,60,29,37,48,55,74,0,77,50,66,51,7,43,12,40,24,31,17,6,72,22,9,23,2,27,38,47,79,80,67,45,35,14,49,70,59,13,8,56,61,76,10,54],"arrows":"2230303031100300203001021322222012232332110131311222200330321301","routes":[[[0,7],"0010001121","123"],[[1,0],"3221012223","211"],[[7,1],"0333321111","011"],[[4,0],"1123223210","113"],[[7,3],"2323323323","310"],[[5,7],"103012123","130"],[[2,6],"0111211030","120"],[[2,2],"2322232101","021"],[[0,1],"2212211221","030"],[[5,0],"2211233230","331"]]},
+    {"size":8,"dots":[64,60,29,37,48,55,74,0,77,50,66,51,7,43,12,40,24,31,17,6,22,9,23,27,38,79,80,67,35,14,49,70,13,8,56,61,10,39,45,46],"arrows":"2230303031100300203001021322222012232332110131311222200330321301","routes":[[[0,7],"0010001121","123"],[[1,0],"3221012223","211"],[[7,1],"0333321111","011"],[[4,0],"1123223210","113"],[[7,3],"2323323323","310"],[[5,0],"2211233233","331"],[[5,7],"103012123","130"],[[2,6],"0111211030","120"],[[2,2],"2322232101","021"],[[0,1],"2212211221","030"]],"requiredCells":[27]},
+    {"size":8,"dots":[64,29,37,48,55,74,50,51,12,40,24,31,17,72,22,9,23,27,38,80,67,45,35,70,59,56,61,60,71,8,39,13,46,3,77,7,14,10,6,43],"arrows":"2230303031100300203001021322222012232332110131311222200330321301","routes":[[[0,7],"0010001121","123"],[[1,0],"3221012223","211"],[[7,1],"0333321111","011"],[[4,0],"1123223210","113"],[[7,3],"2323323323","310"],[[5,7],"103012123","130"],[[2,6],"0111211030","120"],[[2,2],"2322232101","021"],[[0,1],"2212211221","030"],[[5,0],"2211233230","331"]]},
+  ];
+  function transform(layout,turns,mirror){
+    const {size}=layout,{deltas}=createWaltzRules(size);
+    const direction=d=>{const rotated=(d+turns)%4;return mirror?3-rotated:rotated;};
+    const rotate=([x,y],width)=>{
+      for(let i=0;i<turns;i++)[x,y]=[width-1-y,x];
+      return mirror?[y,x]:[x,y];
+    };
+    const index=(i,width)=>{
+      const [x,y]=rotate([i%width,Math.floor(i/width)],width);
+      return x+y*width;
+    };
+    const arrows=[];
+    [...layout.arrows].forEach((d,i)=>{arrows[index(i,size)]=direction(Number(d));});
+    const dancers=layout.routes.map(([start,steps,axes],i)=>{
+      const points=[rotate(start,size)];
+      const moves=Array.from(steps,d=>direction(Number(d)));
+      for(const d of moves)points.push(points.at(-1).map((v,j)=>v+deltas[d][j]));
+      const split=Array.from(axes,d=>mirror?(6-Number(d)+turns*2)%4:(Number(d)+turns*2)%4);
+      return {id:i+1,side:i%2,points,moves,split};
+    });
+    return {size,arrows,dots:layout.dots.map(i=>index(i,size+1)),dancers,
+      requiredCells:(layout.requiredCells??[]).map(i=>index(i,size))};
+  }
+
+  // Additional teams dance new, independently legal routes on the same board.
+  // No edge can be traversed twice. Returning from a split is not a travel step.
+  function fillCast(puzzle,count){
+    const {size,dots,arrows,dancers}=puzzle;
+    if(dancers.length===count)return true;
+    const rules=createWaltzRules(size),{minSteps,maxSteps}=root.WaltzInference;
+    const inside=([x,y])=>x>=0&&x<size&&y>=0&&y<size;
+    const slot=([x,y])=>x+size*y;
+    const used=new Set(dancers.map(t=>t.points.map(slot).join(',')));
+    for(let trial=0;trial<size*size*24&&dancers.length<count;trial++){
+      const start=rand(size*size),points=[[start%size,Math.floor(start/size)]],moves=[],split=[];
+      const visited=new Set([start]);
+      let board=new Set(dots);
+      const goal=minSteps+rand(maxSteps-minSteps+1);
+      for(let step=1;step<=goal;step++){
+        const from=points.at(-1);
+        let found=false;
+        for(const d of shuffle(dirs.slice())){
+          const next=from.map((v,j)=>v+rules.deltas[d][j]),c=slot(next);
+          if(!inside(next)||visited.has(c)||rules.blocked(board,from,d)||rules.sweepsLanding(board,next,arrows[c]))continue;
+          let moved=rules.shift(board,arrows[c]);
+          if(step%3===0){
+            const axis=shuffle(dirs.slice()).find(a=>!rules.splitBlock(moved,next,a)&&!rules.splitSweep(moved,next,a,arrows));
+            if(axis===undefined)continue;
+            for(const foot of rules.splitFeet(next,axis))moved=rules.shift(moved,arrows[slot(foot)]);
+            split.push(axis);
+          }
+          points.push(next);moves.push(d);visited.add(c);board=moved;found=true;break;
+        }
+        if(!found)break;
+      }
+      const key=points.map(slot).join(',');
+      if(moves.length<minSteps||used.has(key))continue;
+      used.add(key);
+      dancers.push({id:dancers.length+1,side:dancers.length%2,points,moves,split});
+    }
+    return dancers.length===count;
+  }
+  // A different legal approach to the same first landing changes the dance
+  // without affecting the ensuing laser states. The starting tile triggers
+  // nothing. Check the original laser edge and keep every route edge distinct.
+  function varyStarts({size,dots,dancers}){
+    const {deltas,blocked}=createWaltzRules(size),initial=new Set(dots);
+    const used=new Set(dancers.map(t=>t.points.join('/')));
+    for(const team of dancers){
+      const [x,y]=team.points[1];
+      for(const dir of shuffle(dirs.slice())){
+        const [a,b]=deltas[dir],start=[x-a,y-b];
+        if(start.some(v=>v<0||v>=size)||blocked(initial,start,dir))continue;
+        if(team.points.slice(1).some(([u,v])=>u===start[0]&&v===start[1]))continue;
+        const next=[start,...team.points.slice(1)],key=next.join('/');
+        if(used.has(key))continue;
+        used.delete(team.points.join('/'));used.add(key);
+        team.points=next;team.moves[0]=dir;break;
+      }
+    }
+  }
+  // New dots can change the deductions even when using the same choreography.
+  // Keep an addition only after replaying every route on the resulting board.
+  function varyDots(puzzle){
+    const {size,dots,dancers}=puzzle,limit=dots.length+rand(3);
+    if(limit===dots.length)return;
+    const rules=createWaltzRules(size);
+    const free=Array.from({length:(size+1)**2},(_,i)=>i).filter(i=>!dots.includes(i));
+    for(const dot of shuffle(free)){
+      dots.push(dot);
+      if(!dancers.every(t=>rules.submissionTrace(puzzle,t).failure===null))dots.pop();
+      if(dots.length===limit)break;
+    }
+  }
+  function candidates({size=5,teamCount=10,clueCount=1,centerDir,suggest},accept){
+    if(teamCount!==10&&teamCount!==12)return null;
+    const center=root.WaltzInference.centerIndex(size),deadline=Date.now()+8500;
+    const offer=puzzle=>{
+      if(!puzzle||puzzle.dancers.length>teamCount)return null;
+      if(clueCount&&centerDir!==undefined&&puzzle.arrows[center]!==centerDir)return null;
+      if(!fillCast(puzzle,teamCount))return null;
+      return accept(puzzle);
+    };
+    const variants=[];
+    for(const layout of layouts)if(layout.size===size&&layout.routes.length<=teamCount){
+      for(const turns of dirs)for(const mirror of [false,true])variants.push({layout,turns,mirror});
+    }
+    // Try a fresh board before consulting known layouts. The short first pass
+    // leaves time for independent validation of the alternatives below.
+    function randomBoards(until){
+      const span=(size+1)**2;
+      while(Date.now()<until){
+        const dots=shuffle(Array.from({length:span},(_,i)=>i))
+          .slice(0,Math.round(span*(.41+Math.random()*.16)));
+        const arrows=Array.from({length:size*size},()=>rand(4));
+        if(clueCount&&dirs.includes(centerDir))arrows[center]=centerDir;
+        const result=offer(search(size,dots,arrows,teamCount,until,clueCount,true));
+        if(result)return result;
+      }
+      return null;
+    }
+    const fresh=randomBoards(Date.now()+(size<=6?320:170));
+    if(fresh)return fresh;
+    for(const {layout,turns,mirror} of shuffle(variants)){
+      if(Date.now()>=deadline)break;
+      const puzzle=transform(layout,turns,mirror);
+      if(clueCount&&centerDir!==undefined&&puzzle.arrows[center]!==centerDir)continue;
+      const needed=new Set(puzzle.requiredCells);
+      if(clueCount)needed.add(center);
+      if(needed.size>clueCount){
+        if(puzzle.dancers.length===teamCount)suggest?.(puzzle);
+        continue;
+      }
+      varyStarts(puzzle);
+      varyDots(puzzle);
+      const result=offer(puzzle);
+      if(result)return result;
+    }
+    return randomBoards(Math.min(deadline,Date.now()+1600));
+  }
+  root.WaltzShort={generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
 })(globalThis);
