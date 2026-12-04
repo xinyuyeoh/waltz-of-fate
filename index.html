@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=min5a">
-  <link rel="stylesheet" href="proof.css?v=min5a">
-  <link rel="stylesheet" href="move-notes.css?v=min5a">
+  <link rel="stylesheet" href="style.css?v=answerproof1">
+  <link rel="stylesheet" href="proof.css?v=answerproof1">
+  <link rel="stylesheet" href="move-notes.css?v=answerproof1">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=min5a"></script>
-  <script defer src="short-routes.js?v=min5a"></script>
-  <script defer src="generator.js?v=min5a"></script>
+  <script defer src="early.js?v=answerproof1"></script>
+  <script defer src="short-routes.js?v=answerproof1"></script>
+  <script defer src="generator.js?v=answerproof1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=min5a"></script>
+  <script defer src="stage.js?v=answerproof1"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="drawing.js?v=min5a"></script>
-  <script defer src="route-zip.js?v=min5a"></script>
-  <script defer src="route-export.js?v=min5a"></script>
-  <script defer src="proof-engine.js?v=min5a"></script>
-  <script defer src="move-notes.js?v=min5a"></script>
-  <script defer src="proof-view.js?v=min5a"></script>
-  <script defer src="app.js?v=min5a"></script>
+  <script defer src="drawing.js?v=answerproof1"></script>
+  <script defer src="route-zip.js?v=answerproof1"></script>
+  <script defer src="route-export.js?v=answerproof1"></script>
+  <script defer src="proof-engine.js?v=answerproof1"></script>
+  <script defer src="move-notes.js?v=answerproof1"></script>
+  <script defer src="proof-view.js?v=answerproof1"></script>
+  <script defer src="app.js?v=answerproof1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -126,7 +126,10 @@
           <option value="2">第 3 队</option><option value="3">第 4 队</option>
         </select>
       </label>
-      <button type="button" id="edit-arrows" class="quiet">画箭头</button>
+      <div class="sheet-actions">
+        <button type="button" id="edit-arrows" class="quiet">画箭头</button>
+        <button type="button" id="proof-open" class="quiet" aria-haspopup="dialog" title="逐步查看完整答案和舞步复盘">查看推理 <small class="proof-notice">含答案</small></button>
+      </div>
       <button type="button" id="verify-mine" class="primary" hidden>验证本队作答</button>
       <section class="roster-section" aria-label="舞队脚印">
         <div class="section-heading"><h3 id="roster-title">舞队脚印</h3><button type="button" class="text-button" id="show-all" hidden>看全场</button></div>
@@ -155,7 +158,6 @@
       <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
       <span class="setting-hint" id="center-hint"></span>
       <p class="setting-hint" id="coverage-hint">所有舞队合计覆盖全盘，答案唯一。只用 2–4 队各自的前两步，必须能联合确定至少一个新的箭头。</p>
-      <details class="setting-hint" id="opening-report"></details>
       <section class="route-settings" aria-label="编辑舞队路线">
         <div class="route-controls">
           <label>舞队 <select id="route-team" aria-label="要编辑的舞队"></select></label>
@@ -180,13 +182,15 @@
   </dialog>
   <dialog id="proof-dialog" aria-labelledby="proof-title">
     <header class="pv-header">
-      <div><h2 id="proof-title">逐步推理</h2><small>出题人查看</small></div>
+      <div><h2 id="proof-title">逐步推理</h2><small>含完整答案</small></div>
       <div class="pv-tabs" role="group" aria-label="查看方式">
         <button type="button" class="quiet" id="proof-by-cell">全盘推理</button>
         <button type="button" class="quiet" id="proof-by-team">舞步复盘</button>
+        <button type="button" class="quiet" id="proof-write" aria-pressed="false">本队作答</button>
       </div>
       <form method="dialog"><button class="quiet" aria-label="关闭逐步推理">关闭</button></form>
     </header>
+    <div class="pv-workspace">
     <section id="proof-logic">
       <aside class="pv-left">
         <h3>初始激光与已推得的箭头</h3>
@@ -202,6 +206,8 @@
       <div id="proof-list" aria-label="全盘推理步骤"></div>
     </section>
     <section id="proof-replay" hidden></section>
+    <aside id="proof-sheet" hidden><h3 id="proof-sheet-title">本队作答</h3></aside>
+    </div>
   </dialog>
   <dialog id="route-export" aria-labelledby="export-title">
     <form method="dialog"><button class="quiet close" aria-label="关闭路径图">关闭</button></form>
@@ -222,7 +228,10 @@
   </dialog>
   <dialog id="draw-dialog" aria-labelledby="draw-title">
     <form method="dialog"><button class="quiet close" aria-label="关闭箭头盘面">关闭</button></form>
-    <h2 id="draw-title">画箭头</h2>
+    <div class="draw-heading">
+      <h2 id="draw-title">画箭头</h2>
+      <button type="button" class="quiet" id="draw-proof" aria-haspopup="dialog" title="边看完整推理边填写本队箭头">查看推理 <small class="proof-notice">含答案</small></button>
+    </div>
     <div class="draw-workbench">
       <aside class="draw-reference"><h3>初始盘面</h3><div class="draw-wrap"><div class="draw-board">
         <div class="draw-cells" id="reference-cells" aria-hidden="true"></div>
@@ -250,7 +259,7 @@
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
       <li>中心格已填好，不计分。偶数边长取中央四格的左上格。结合初始激光和几组舞者的前两步，可以先确定至少一个其他格子的箭头，再结合全部舞步推导全盘。可边看边填，展演后可按舞队编号回看脚印。0 表示起步位置。</li>
       <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
-      <li>出题人可在「出题设置」展开「查看推理」。全盘推理逐格列出候选方向和排除原因，舞步复盘按队展示每次落脚、点地前后的盘面。</li>
+      <li>在作答区或「画箭头」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
       <li>点击「演示答案」，可在舞台上逐组回放，观察每次落脚和点地后的红点与激光平移。</li>
       <li>提交后点「验证本队作答」，舞者会沿展演路线在你画的盘面上跳。每组从初始激光开始，遇到阻挡、扫碰或漏填时暂停。可切换舞队，也可切换到标准答案对照。格子按从左到右 A、B、C 和从上到下 1、2、3 编号。</li>
       <li>勾选「逐步演示」后，用「上一步」「下一步」或键盘左右键控制。常规落脚和双分点地各算一个动作。点击「继续演示」恢复自动播放。</li>

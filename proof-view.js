@@ -6,11 +6,8 @@
     if(text!==undefined)n.textContent=text;
     return n;
   }
-  function button(text,action,id){
-    const b=el('button','quiet',text);b.type='button';b.onclick=action;
-    if(id)b.id=id;
-    return b;
-  }
+  // A fresh sheet starts at the opening, even if another team has read ahead.
+  const positions=new WeakMap(),cache=new WeakMap();
   const point=([x,y])=>String.fromCharCode(65+x)+(y+1);
   const arrows=ds=>ds.map(d=>glyph[d]).join(' ');
   const line=(n,value,cls='')=>n.append(el('p',cls,value));
@@ -44,7 +41,8 @@
       ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle='#ff6473';ctx.fill();
     }
   }
-  function attach(host,puzzle,runEngine){
+  function open(puzzle,runEngine,{sheet,seat,editable,drawing}){
+    const saved=positions.get(sheet)??{index:0,expanded:false,tab:'logic'};
     const {size,dots,dancers,early}=puzzle,center=WaltzInference.centerIndex(size);
     const input={size,dots,dancers,centerDir:puzzle.arrows[center],pair:early.pair};
     const cell=i=>point([i%size,Math.floor(i/size)]);
@@ -54,7 +52,11 @@
     const modal=get('proof-dialog'),logic=get('proof-logic'),moves=get('proof-replay');
     const nav=get('proof-navigation'),list=get('proof-list'),select=get('proof-index');
     const all=get('proof-all'),prev=get('proof-prev'),next=get('proof-next');
-    let rows=[],index=0,expanded=false,started=false,job;
+    let rows=[],index=saved.index,expanded=saved.expanded,started=false,closed=false;
+    const answerPane=get('proof-sheet'),write=get('proof-write');
+    const editor=editable?document.querySelector('#draw-dialog .draw-editor'):null;
+    const home=editor?.parentNode;
+    let tab=saved.tab;
     const tasks=new Set();
     function stop(){
       tasks.forEach(t=>t.cancel());tasks.clear();
@@ -220,40 +222,75 @@
         known=new Map([...known,...node.accepted]);
       });
       if(!puzzle.arrows.every((d,i)=>known.get(i)===d))throw new Error('推导与独立校验不一致');
-      nav.hidden=false;go(0,false);
+      nav.hidden=false;go(index);
     }
-    async function show(tab){
+    async function show(which){
+      tab=which;
+      modal.classList.remove('pv-writing');
+      write.setAttribute('aria-pressed','false');
       const replay=tab==='moves';
       get('proof-by-cell').setAttribute('aria-pressed',String(!replay));
       get('proof-by-team').setAttribute('aria-pressed',String(replay));
       logic.hidden=replay;moves.hidden=!replay;
+      modal.scrollTop=0;
       if(replay||started)return;
       started=true;nav.hidden=true;list.textContent='正在逐格核对方向…';
       try{
-        const active=job,answer=await compute(input);
-        if(answer&&job===active&&modal.open)populate(answer);
+        const answer=cache.get(puzzle)??await compute(input);
+        if(answer&&!closed&&modal.open){
+          populate(answer);
+          cache.set(puzzle,answer);
+        }
       }catch(e){
+        if(closed)return;
         started=false;rows=[];nav.hidden=true;
         list.textContent='未能生成完整推理，请关闭后重试。';console.error(e);
       }
     }
-    function open(tab){
-      job={};started=false;rows=[];index=0;expanded=false;
-      get('proof-map').getContext('2d').clearRect(0,0,760,760);
-      get('proof-tally').textContent='';list.replaceChildren();
-      WaltzMoveNotes.mount(moves,puzzle);
-      get('proof-by-cell').onclick=()=>show('logic');
-      get('proof-by-team').onclick=()=>show('moves');
-      prev.onclick=()=>go(index-1);next.onclick=()=>go(index+1);
-      select.onchange=()=>go(Number(select.value));
-      all.onclick=()=>{expanded=!expanded;go(index);};
-      modal.onclose=()=>{job=null;stop();moves.replaceChildren();list.replaceChildren();rows=[];};
-      modal.showModal();modal.scrollTop=0;show(tab);
+    get('proof-map').getContext('2d').clearRect(0,0,760,760);
+    get('proof-tally').textContent='';list.replaceChildren();
+    WaltzMoveNotes.mount(moves,puzzle);
+    const replayTeam=moves.querySelector('.mn-team');
+    if(saved.team){
+      replayTeam.value=saved.team;
+      replayTeam.dispatchEvent(new Event('change'));
     }
-    const buttons=el('div','pv-buttons');
-    buttons.append(button('逐格查看完整推理',()=>open('logic'),'proof-open'),
-      button('按舞队逐步复盘',()=>open('moves'),'proof-moves'));
-    host.append(buttons);
+    get('proof-by-cell').onclick=()=>show('logic');
+    get('proof-by-team').onclick=()=>show('moves');
+    prev.onclick=()=>go(index-1);next.onclick=()=>go(index+1);
+    select.onchange=()=>go(Number(select.value));
+    all.onclick=()=>{expanded=!expanded;go(index);};
+    modal.classList.toggle('pv-editable',editable);
+    answerPane.hidden=!editable;
+    modal.querySelector('form button').textContent=drawing?'返回答卷':'关闭';
+    if(editor){
+      // Move the existing controls so the selected tool, handlers and draft
+      // remain identical when returning to the drawing dialog.
+      get('proof-sheet-title').textContent='第 '+(seat+1)+' 队作答';
+      answerPane.style.setProperty('--board-size',size);
+      answerPane.append(editor);
+    }
+    write.onclick=()=>{
+      modal.classList.add('pv-writing');
+      write.setAttribute('aria-pressed','true');
+      get('proof-by-cell').setAttribute('aria-pressed','false');
+      get('proof-by-team').setAttribute('aria-pressed','false');
+      modal.scrollTop=0;
+    };
+    const compact=matchMedia('(max-width:1000px)');
+    const resize=()=>{if(!compact.matches&&modal.classList.contains('pv-writing'))show(tab);};
+    compact.addEventListener('change',resize);
+    modal.onclose=()=>{
+      compact.removeEventListener('change',resize);
+      closed=true;
+      positions.set(sheet,{index,expanded,tab,team:replayTeam.value});
+      stop();
+      if(editor)home.append(editor);
+      answerPane.hidden=true;
+      modal.classList.remove('pv-editable','pv-writing');
+      moves.replaceChildren();list.replaceChildren();rows=[];
+    };
+    modal.showModal();show(tab);
   }
-  root.WaltzProofView={attach};
+  root.WaltzProofView={open};
 })(globalThis);

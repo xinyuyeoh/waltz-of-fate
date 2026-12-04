@@ -202,9 +202,11 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 .export-actions button{flex:1;padding:11px 10px}
 @media(max-width:1120px){.masthead{flex-wrap:wrap}.header-tools{flex-wrap:wrap}}
 #center-dir{min-width:0;padding:6px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px}
-#opening-report{grid-column:1/-1;margin:0;padding:9px 11px;border-radius:8px;background:#142e35;color:#bbeee6}
-#opening-report:empty{display:none}
-#opening-report summary{cursor:pointer}
-#opening-report p{margin:.55em 0 0;line-height:1.6}
 #generate-puzzle[inert] .route-settings{opacity:.6}
 #generate-status:not(:empty){position:sticky;bottom:0;padding:8px;background:var(--panel);z-index:2}
+
+.sheet-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sheet-actions button{padding-inline:6px}
+.draw-heading{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-right:70px;margin-bottom:12px}
+.draw-heading h2{margin:0}
+#draw-proof{padding:6px 12px;font-size:.9rem}

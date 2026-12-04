@@ -6,6 +6,7 @@
   const status=get('draw-description');
   const tools=get('arrow-tools');
   const done=get('draw-save');
+  const selectedTools=new WeakMap();
 
   function make(tag,className,text){
     const node=document.createElement(tag);
@@ -18,7 +19,7 @@
     node.style.top=`${Math.floor(slot/lattice)/N*100}%`;
     return node;
   }
-  function open(puzzle,answers,{title='画箭头',editable=false,result=null,onVerify=null}={}){
+  function prepare(puzzle,answers,{title='画箭头',editable=false,result=null,onVerify=null}={}){
     const {N,lattice,laserEnds,finalPattern}=createWaltzRules(puzzle.size);
     const given=root.WaltzInference.centerIndex(N);
     const clue=puzzle.arrows[given];
@@ -31,7 +32,7 @@
     const verify=get('draw-verify');
     verify.hidden=!onVerify;
     verify.onclick=onVerify?()=>{dialog.close();onVerify();}:null;
-    let tool=0;
+    let tool=selectedTools.get(answers)??0;
     const pattern=finalPattern(puzzle.dots);
     get('reference-cells').replaceChildren(...Array.from({length:N*N},(_,i)=>
       i===given?make('span','draw-cell given',glyphs[clue]):make('span','draw-cell')));
@@ -79,13 +80,16 @@
       button.type='button';
       button.dataset.arrow=String(value);
       button.setAttribute('aria-label',names[value]??'擦除箭头');
-      button.addEventListener('click',()=>{tool=value;selectTool();});
+      button.addEventListener('click',()=>{tool=value;selectedTools.set(answers,value);selectTool();});
       return button;
     }));
     selectTool();
     updateStatus();
+  }
+  function open(...args){
+    prepare(...args);
     dialog.showModal();
   }
   done.addEventListener('click',()=>dialog.close());
-  root.WaltzDrawing={open};
+  root.WaltzDrawing={open,prepare};
 })(globalThis);

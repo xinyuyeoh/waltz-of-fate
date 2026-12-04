@@ -137,6 +137,7 @@
     goToAnswers.hidden=!available;
     seatSelect.disabled=!available||starting;
     edit.disabled=!available||starting;
+    get('proof-open').disabled=starting;
     verifyMine.hidden=!sheet.submitted||Boolean(verification?.board.submission);
     verifyMine.disabled=starting;
     verifySource.options[0].disabled=!sheet.submitted;
@@ -179,6 +180,15 @@
       onVerify:sheet.submitted?()=>openVerification('submitted'):null
     });
   });
+  function openProof(){
+    const sheet=sheets[seat],drawing=get('draw-dialog').open;
+    // Use the live sheet. Looking at a deduction never copies it into an answer.
+    const editable=phase!=='ready'&&!sheet.submitted&&(!drawing||!get('draw-save').hidden);
+    if(editable&&!drawing)WaltzDrawing.prepare(puzzle,sheet.arrows,{editable:true});
+    WaltzProofView.open(puzzle,runEngine,{sheet,seat,editable,drawing});
+  }
+  get('proof-open').addEventListener('click',openProof);
+  get('draw-proof').addEventListener('click',openProof);
   submit.addEventListener('click',()=>{
     if(!window.confirm('确认提交本队的箭头盘面？'))return;
     sheets[seat].submitted=true;
@@ -429,7 +439,7 @@
   const keepLasers=get('keep-lasers');
   const report=get('generate-status');
   const generateRoutes=get('route-generate');
-  const maxTeams=get('max-teams'),centerInput=get('center-dir'),proof=get('opening-report');
+  const maxTeams=get('max-teams'),centerInput=get('center-dir');
   const addTeam=get('route-add'),removeTeam=get('route-remove');
   let routes,draftSplits,draftSize,draftDots,draftCenter,task;
   const chosenCenter=()=>centerInput.value===''?undefined:Number(centerInput.value);
@@ -437,32 +447,7 @@
     routeTeam.replaceChildren(...routes.map((_,i)=>new Option(`第 ${i+1} 组`,String(i))));
     routeTeam.value=String(Math.min(index,routes.length-1));
   }
-  function clearProof(){proof.replaceChildren();report.textContent='';}
-  function showProof(p){
-    const {size,dots,dancers,arrows,early}=p;
-    const center=arrows[inference.centerIndex(size)];
-    const teamNames=early.pair.map(idLabel).join('、');
-    const summary=document.createElement('summary');
-    summary.textContent=`已验证 · ${teamNames} 号各走两步，可联合确定 ${early.joint.length} 格。查看推理`;
-    proof.open=false;
-    proof.replaceChildren(summary);
-    const add=text=>{const line=document.createElement('p');line.textContent=text;proof.append(line);};
-    WaltzProofView.attach(proof,p,runEngine);
-    add(`开局只使用初始激光、已知 ${centerLabel(p)} 和这几队各自的前两步。逐一排除跨过激光或落脚后被扫到的方向，再要求各队经过同一格时使用相同的箭头。`);
-    for(const id of early.pair){
-      const t=dancers.find(team=>team.id===id);
-      add(idLabel(id)+' 号走 '+t.points.slice(0,3).map(([x,y])=>coord(size,y*size+x)).join(' → '));
-    }
-    for(const cell of early.joint){
-      const candidates=early.pair.map(id=>{
-        const t=dancers.find(team=>team.id===id);
-        const rows=WaltzEarly.prefix(size,dots,t,center);
-        const dirs=[...new Set(rows.flatMap(row=>row.filter(([i])=>i===cell).map(([,d])=>d)))];
-        return idLabel(id)+' 号'+(dirs.length?'允许 '+dirs.sort().map(d=>glyphs[d]).join(' '):'约束其他格');
-      });
-      add(`对于 ${coord(size,cell)}，${candidates.join('，')}。结合这几队的舞步，唯一可能的方向是 ${glyphs[arrows[cell]]}。`);
-    }
-  }
+  function clearReport(){report.textContent='';}
   function updateLimits(){
     const i=inference.centerIndex(draftSize),dir=chosenCenter()??draftCenter;
     get('center-hint').textContent=`${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 公开且锁定${draftSize%2?'。':'，取中央四格的左上格。'}`;
@@ -470,13 +455,13 @@
     removeTeam.disabled=routes.length<=2;
   }
   maxTeams.addEventListener('input',updateLimits);
-  centerInput.addEventListener('change',()=>{draftCenter=undefined;clearProof();updateLimits();});
+  centerInput.addEventListener('change',()=>{draftCenter=undefined;clearReport();updateLimits();});
   addTeam.addEventListener('click',()=>{
-    routes.push([]);draftSplits.push([]);updatePicker(routes.length-1);clearProof();showRoute();
+    routes.push([]);draftSplits.push([]);updatePicker(routes.length-1);clearReport();showRoute();
   });
   removeTeam.addEventListener('click',()=>{
     const i=Number(routeTeam.value);
-    routes.splice(i,1);draftSplits.splice(i,1);updatePicker(i);clearProof();showRoute();
+    routes.splice(i,1);draftSplits.splice(i,1);updatePicker(i);clearReport();showRoute();
   });
 
   get('export-routes').addEventListener('click',()=>{
@@ -531,7 +516,7 @@
         const pacing=inference.pacingError([...path,[x,y]]);
         if(pacing){report.textContent=pacing;return;}
         path.push([x,y]);
-        clearProof();
+        clearReport();
         showRoute();
         routeGrid.children[i].focus({preventScroll:true});
       });
@@ -551,7 +536,7 @@
       select.value=draftSplits[activeIndex][index]??'';
       select.addEventListener('change',()=>{
         draftSplits[activeIndex][index]=select.value===''?null:Number(select.value);
-        clearProof();
+        clearReport();
       });
       label.append(select);
       return label;
@@ -575,7 +560,6 @@
     draftCenter=puzzle.arrows[inference.centerIndex(draftSize)];
     updatePicker();
     get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 已知 ${centerLabel(puzzle)}`;
-    showProof(puzzle);
     showRoute();
     settings.showModal();
   });
@@ -591,14 +575,14 @@
       return outside<0?path:path.slice(0,outside);
     });
     draftSplits=draftSplits.map((split,i)=>split.slice(0,Math.max(0,Math.floor((routes[i].length-1)/3))));
-    clearProof();draftCenter=undefined;draftDots=null;
+    clearReport();draftCenter=undefined;draftDots=null;
     keepLasers.checked=false;
     report.textContent='尺寸已调整。可编辑现有路线或生成全部路线。';
     showRoute();
   });
-  keepLasers.addEventListener('change',clearProof);
+  keepLasers.addEventListener('change',clearReport);
   dotCount.addEventListener('input',()=>{
-    clearProof();
+    clearReport();
     if(draftDots&&Number(dotCount.value)!==draftDots.length)keepLasers.checked=false;
     keepLasers.disabled=!draftDots||Number(dotCount.value)!==draftDots.length;
   });
@@ -607,14 +591,14 @@
     const i=Number(routeTeam.value);
     routes[i].pop();
     draftSplits[i]=draftSplits[i].slice(0,Math.max(0,Math.floor((routes[i].length-1)/3)));
-    clearProof();
+    clearReport();
     showRoute();
   });
   get('route-clear').addEventListener('click',()=>{
     const i=Number(routeTeam.value);
     routes[i]=[];
     draftSplits[i]=[];
-    clearProof();
+    clearReport();
     showRoute();
   });
   // The same engine runs in a worker on Pages and in the self-contained HTML.
@@ -664,7 +648,7 @@
     draftDots=next.dots;
     draftCenter=next.arrows[inference.centerIndex(draftSize)];
     keepLasers.checked=true;
-    updatePicker();showProof(next);
+    updatePicker();
     const lengths=routes.map(r=>r.length-1);
     report.textContent=`已生成 ${routes.length} 队，每队 ${Math.min(...lengths)}–${Math.max(...lengths)} 步，全盘唯一。点击「验证并使用」换题。`;
     showRoute();

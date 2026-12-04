@@ -56,3 +56,29 @@
 .pv-sequence li+li{margin-top:.3em}
 #proof-tally{margin:12px 0 8px}
 @media(max-width:720px){.pv-card:not([open]){display:none}}
+#proof-write{display:none}
+#proof-dialog.pv-editable{width:min(1500px,97vw)}
+.pv-editable .pv-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,31%)}
+.pv-editable #proof-logic{grid-template-columns:minmax(215px,38%) minmax(0,1fr);gap:15px;padding:18px}
+#proof-sheet{min-width:0;padding:20px 18px;border-left:1px solid #31455d;background:#111e30;position:sticky;top:72px;align-self:start}
+#proof-sheet h3{font-size:1.05rem;margin:0 0 10px}
+#proof-sheet .draw-footer{display:none}
+#proof-sheet .draw-wrap{padding:12px 0}
+#proof-sheet .draw-tools{gap:6px}
+#proof-sheet .draw-tools button{padding:7px 10px}
+#proof-sheet .arrow-cell{font-size:min(1.35rem,calc(68cqw / var(--board-size,10)))}
+@media(max-width:1000px){
+ .pv-editable .pv-workspace{display:block}
+ .pv-editable #proof-write{display:block}
+ .pv-editable:not(.pv-writing) #proof-sheet{display:none}
+ .pv-writing #proof-logic,.pv-writing #proof-replay{display:none}
+ #proof-sheet{border:0;position:static;max-width:520px;margin:auto}
+ .pv-editable #proof-by-cell[aria-pressed=true],.pv-editable #proof-write[aria-pressed=true]{color:#bbf7f4;background:#16424a;border-color:#4a9498}
+}
+@media(max-width:720px){
+ .pv-editable #proof-logic{padding:12px}
+ .pv-tabs button{white-space:nowrap;padding:8px 5px}
+}
+
+.proof-notice{display:inline-block;font-size:.7rem;font-weight:400;color:#c6d8e4;white-space:nowrap}
+@media(max-width:350px){.sheet-actions{grid-template-columns:1fr}}
