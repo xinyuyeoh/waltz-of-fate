@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,maxSteps=10,ruleVersion=10;
+  const maxTeams=40,maxSteps=10,ruleVersion=11;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const turns=[0,1,2,3];
@@ -18,7 +18,25 @@
   const shuffle=items=>items.map(value=>({value,order:Math.random()}))
     .sort((a,b)=>a.order-b.order).map(item=>item.value);
 
-  function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,centerDir){
+  // Only travelling steps count. Extending and returning a foot is one pose.
+  function pacingError(points){
+    const visits=new Map(),edges=new Map();
+    let reversals=0;
+    for(let i=0;i<points.length;i++){
+      const key=points[i].join(',');
+      visits.set(key,(visits.get(key)||0)+1);
+      if(i>=2&&key===points[i-2].join(',')&&++reversals>1)
+        return `第 ${i} 步再次原路折返。每队最多直接折返一次，请换一个相邻格。`;
+      if(visits.get(key)>2)return `第 ${i} 步第三次经过同一格。请换格，避免反复折返。`;
+      if(i){
+        const edge=[points[i-1].join(','),key].sort().join('/');
+        edges.set(edge,(edges.get(edge)||0)+1);
+        if(edges.get(edge)>2)return `第 ${i} 步第三次经过同一条边。请换格，避免反复折返。`;
+      }
+    }
+    return '';
+  }
+  function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,centerDir,proof){
     if(!validSize(size))return {error:`盘面边长需为 ${minSize}–${maxSize} 格。`};
     const {deltas,blocked,lattice,splitBlock,splitFeet,splitSweep,sweepsLanding}=createWaltzRules(size);
     const inside=point=>Array.isArray(point)&&point.length===2&&
@@ -39,6 +57,8 @@
       if(!Array.isArray(points)||points.length<2)return {error:`第 ${id} 组至少要有起点和下一格。`};
       if(points.length>maxSteps+1)return {error:`第 ${id} 组超过 10 步，请缩短路线。`,code:'length'};
       if(!points.every(inside))return {error:`第 ${id} 组有格子超出盘面。`};
+      const pacing=pacingError(points);
+      if(pacing)return {error:`第 ${id} 组${pacing}`,code:'pacing'};
       const moves=[],split=[],triggers=[];
       for(let i=1;i<points.length;i++){
         const dir=deltas.findIndex((_,candidate)=>advances(points[i-1],candidate).every((v,j)=>v===points[i][j]));
@@ -97,8 +117,9 @@
     const wrap=value=>(value+lattice)%lattice;
     const arrows=Array(size*size).fill(-1),solutions=[];
     if(centerDir!==undefined)arrows[center]=centerDir;
+    if(proof)for(const [cell,dir] of proof.known)arrows[cell]=dir;
     let budget=maxSearchNodes;
-    function branches(team,{step,x,y},maxChoices){
+    function branches(team,{step,x,y},maxChoices,rejected){
       const cells=team.triggers[step];
       const position=team.points[step+1],next=team.moves[step+1];
       const split=step%3===2?team.split[Math.floor(step/3)]:undefined;
@@ -107,18 +128,22 @@
         if(options.length>maxChoices)return;
         if(i===1&&split!==undefined){
           splitBoard=state(a,b);
-          if(splitBlock(splitBoard,position,split))return;
+          if(splitBlock(splitBoard,position,split)){rejected?.(pending);return;}
         }
         if(i===cells.length){
-          if(splitBoard&&splitHits(splitBoard,position,split,cells,arrows))return;
+          if(splitBoard&&splitHits(splitBoard,position,split,cells,arrows)){rejected?.(pending);return;}
           if(next===undefined||canMove(state(a,b),position,next))
             options.push({x:a,y:b,values:pending.slice()});
+          else rejected?.(pending);
           return;
         }
         const cell=cells[i];
         const known=arrows[cell];
         for(const dir of known>=0?[known]:turns){
-          if(i===0&&sweptAt(position,dir,a,b))continue;
+          if(i===0&&sweptAt(position,dir,a,b)){
+            if(rejected)rejected(known<0?[...pending,[cell,dir]]:pending);
+            continue;
+          }
           if(known<0){arrows[cell]=dir;pending.push([cell,dir]);}
           const [dx,dy]=deltas[dir];
           apply(i+1,wrap(a+dx),wrap(b+dy),splitBoard);
@@ -148,18 +173,38 @@
       return {step,x,y};
     }
 
-    function search(progress){
+    // A proof follows exactly the same search as validation. Keep the successful
+    // spine and its rejected siblings. A deeper contradiction is reconstructed
+    // only when the reader expands that assumption, so large trees stay cheap.
+    const replay=proof?createWaltzRules(size):null;
+    function conflict(team,values=[]){
+      const board=arrows.slice();
+      for(const [c,d] of values)board[c]=d;
+      const hit=replay.submissionTrace({dots,arrows:board},team).failure;
+      if(!hit||hit.type==='missing')throw new Error('未能复现方向冲突');
+      return {team:team.id,step:hit.step,kind:hit.kind,reason:hit.reason};
+    }
+    function describe(team,mark,rest){
+      const rejected=[];
+      branches(team,mark,Infinity,values=>rejected.push({values:values.slice(),...conflict(team,values)}));
+      const cells=team.triggers[mark.step];
+      return {team:team.id,step:mark.step+1,shift:[mark.x,mark.y],cells,
+        rejected:rejected.concat(rest)};
+    }
+    function search(progress,depth=0){
       if(solutions.length>1||--budget<0)return;
       if(budget%64===0&&Date.now()>=deadline){budget=-1;return;}
       let nextIndex=-1,choices=null;
       for(const [i,team] of dancers.entries()){
         const mark=advanceKnown(team,progress[i]);
-        if(!mark)return;
+        if(!mark)return proof?{collision:team.id}:undefined;
         progress[i]=mark;
         if(mark.step>=team.moves.length)continue;
         const candidate=branches(team,mark,choices?.length??64);
-        if(!candidate.length)return;
-        // An oversized list may be cut short, but only a smaller list is selected.
+        if(!candidate.length){
+          if(proof&&depth===0)proof.root=describe(team,mark,[]);
+          return proof?{team:team.id,step:mark.step+1}:undefined;
+        }
         if(!choices||candidate.length<choices.length){
           choices=candidate;
           nextIndex=i;
@@ -169,17 +214,34 @@
         solutions.push(arrows.slice());
         return;
       }
-      const step=progress[nextIndex].step+1;
+      const team=dancers[nextIndex],mark=progress[nextIndex],step=mark.step+1;
+      const rejected=proof?[]:null;
+      let accepted;
       for(const choice of choices){
         for(const [cell,dir] of choice.values)arrows[cell]=dir;
-        const next=progress.slice();
+        const next=progress.slice(),before=solutions.length;
         next[nextIndex]={step,x:choice.x,y:choice.y};
-        search(next);
+        const why=search(next,depth+1);
+        if(proof&&budget>=0){
+          if(solutions.length>before)accepted=choice.values;
+          else rejected.push({values:choice.values,...(why.collision?{collision:why.collision}:why)});
+        }
         for(const [cell] of choice.values)arrows[cell]=-1;
-        if(solutions.length>1||budget<0)break;
+        if(solutions.length>1||budget<0)return;
       }
+      if(proof&&(accepted||depth===0)){
+        for(const item of rejected)if(item.collision){
+          Object.assign(item,conflict(dancers[item.collision-1],item.values));
+          delete item.collision;
+        }
+        const node=describe(team,mark,rejected);
+        if(accepted)proof.path.unshift({...node,accepted});
+        if(depth===0)proof.root=node;
+      }
+      return proof?{team:team.id,step}:undefined;
     }
-    search(dancers.map(()=>({step:0,x:0,y:0})));
+    const dead=search(dancers.map(()=>({step:0,x:0,y:0})));
+    if(proof&&dead?.collision)proof.root=conflict(dancers[dead.collision-1]);
     if(solutions.length>1)return {error:'这些路线允许多套箭头，请修改路线后再验证。',code:'multiple',alternatives:solutions};
     if(budget<0)return {error:'当前路线未能在搜索限额内验证唯一，请调整路线或初始红点。',code:'timeout'};
     if(!solutions.length)return {error:'找不到同时符合跨格、落脚扫碰和双分点地的箭头，请调整路线。'};
@@ -212,7 +274,7 @@
     let last;
     for(const dir of centerDir===undefined?turns:[centerDir]){
       const result=finish(size,dots,validate(size,routes,dots,deadline,observedSplits,dir));
-      if(result.puzzle||['coverage','length'].includes(result.code))return result;
+      if(result.puzzle||['coverage','length','pacing'].includes(result.code))return result;
       if(!last||result.code==='opening'||!last.code)last=result;
       if(Date.now()>=deadline)break;
     }
@@ -225,7 +287,7 @@
     for(let trial=0;trial<150&&Date.now()<deadline;trial++){
       const dots=shuffle(Array.from({length:span},(_,i)=>i)).slice(0,dotCount);
       const last=makePuzzle(size,routes,dots,Math.min(Date.now()+1000,deadline),observedSplits,centerDir);
-      if(last.puzzle||['coverage','length'].includes(last.code)||/至少|超出|相邻|请设置|无法双分/.test(last.error))return last;
+      if(last.puzzle||['coverage','length','pacing'].includes(last.code)||/至少|超出|相邻|请设置|无法双分/.test(last.error))return last;
     }
     return {error:'未找到同时满足前两步推理和全盘唯一解的初始激光，请调整路线或红点数。'};
   }
@@ -242,5 +304,5 @@
     return checked(root.WaltzShort.generate({size,dotCount,maxTeams:limit,centerDir}),limit);
   }
   function defaultPuzzle(){return checked(root.WaltzShort.defaultPuzzle(),maxTeams);}
-  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,maxTeams,maxSteps,opening};
+  root.WaltzInference={generate,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,maxTeams,maxSteps,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
 })(globalThis);

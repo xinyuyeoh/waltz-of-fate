@@ -1,0 +1,259 @@
+(function(root){
+  const get=id=>document.getElementById(id),glyph='↑→↓←',pad=n=>String(n).padStart(2,'0');
+  function el(tag,cls,text){
+    const n=document.createElement(tag);
+    if(cls)n.className=cls;
+    if(text!==undefined)n.textContent=text;
+    return n;
+  }
+  function button(text,action,id){
+    const b=el('button','quiet',text);b.type='button';b.onclick=action;
+    if(id)b.id=id;
+    return b;
+  }
+  const point=([x,y])=>String.fromCharCode(65+x)+(y+1);
+  const arrows=ds=>ds.map(d=>glyph[d]).join(' ');
+  const line=(n,value,cls='')=>n.append(el('p',cls,value));
+  function board(canvas,puzzle,known,highlight){
+    const {size:n,dots}=puzzle,center=WaltzInference.centerIndex(n);
+    const ctx=canvas.getContext('2d'),side=760,unit=660/n,start=64;
+    canvas.width=canvas.height=side;
+    ctx.fillStyle='#0d1928';ctx.fillRect(0,0,side,side);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const label=(s,x,y,color,px)=>{ctx.fillStyle=color;ctx.font='bold '+px+'px system-ui';ctx.fillText(s,x,y);};
+    for(let i=0;i<n;i++){
+      label(String.fromCharCode(65+i),start+(i+.5)*unit,31,'#b2c6db',24);
+      label(i+1,28,start+(i+.5)*unit,'#b2c6db',24);
+    }
+    for(let i=0;i<n*n;i++){
+      const x=start+i%n*unit,y=start+Math.floor(i/n)*unit,hot=highlight.has(i);
+      ctx.fillStyle=i===center?'#614d2b':hot?'#175d63':known.has(i)?'#233b50':'#142235';
+      ctx.fillRect(x,y,unit,unit);
+      ctx.strokeStyle='#486079';ctx.lineWidth=1.5;ctx.strokeRect(x,y,unit,unit);
+      if(known.has(i))label(glyph[known.get(i)],x+unit/2,y+unit*.47,
+        i===center?'#ffdc86':hot?'#8affdb':'#c1d4e5',unit*.6);
+    }
+    const red=new Set(dots);
+    for(const dot of dots){
+      const col=dot%(n+1),x=start+col*unit,y=start+Math.floor(dot/(n+1))*unit;
+      ctx.strokeStyle='#ff6473';ctx.lineWidth=4;
+      ctx.beginPath();
+      if(col<n&&red.has(dot+1)){ctx.moveTo(x,y);ctx.lineTo(x+unit,y);}
+      if(red.has(dot+n+1)){ctx.moveTo(x,y);ctx.lineTo(x,y+unit);}
+      ctx.stroke();
+      ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle='#ff6473';ctx.fill();
+    }
+  }
+  function attach(host,puzzle,runEngine){
+    const {size,dots,dancers,early}=puzzle,center=WaltzInference.centerIndex(size);
+    const input={size,dots,dancers,centerDir:puzzle.arrows[center],pair:early.pair};
+    const cell=i=>point([i%size,Math.floor(i/size)]);
+    const values=list=>list.map(([i,d])=>cell(i)+' '+glyph[d]).join('、');
+    const team=id=>dancers.find(t=>t.id===id);
+    const at=s=>pad(s.team)+' 号第 '+s.step+' 步';
+    const modal=get('proof-dialog'),logic=get('proof-logic'),moves=get('proof-replay');
+    const nav=get('proof-navigation'),list=get('proof-list'),select=get('proof-index');
+    const all=get('proof-all'),prev=get('proof-prev'),next=get('proof-next');
+    let rows=[],index=0,expanded=false,started=false,job;
+    const tasks=new Set();
+    function stop(){
+      tasks.forEach(t=>t.cancel());tasks.clear();
+      if(!rows.length)started=false;
+    }
+    async function compute(args){
+      const t=runEngine('explain',args);tasks.add(t);
+      try{return await t.promise;}finally{tasks.delete(t);}
+    }
+    function first(body,start){
+      line(body,'只用初始激光、已知的 '+cell(center)+' '+glyph[input.centerDir]+' 和下面各队的前两步。每队都从初始盘面出发。');
+      for(const table of start.tables){
+        const t=team(table.id);
+        body.append(el('h4','',pad(t.id)+' 号　'+t.points.slice(0,3).map(point).join(' → ')));
+        for(const test of table.tests){
+          const row=el('div','pv-option '+(test.ok.length?'pv-possible':''));
+          const label=cell(table.a)+' '+glyph[test.first];
+          row.append(el('strong','',label+(test.ok.length?' 时，'+cell(table.b)+' 可取 '+arrows(test.ok):' 被排除')));
+          const reasons=new Set(test.fail.map(f=>'第 '+f.step+' 步，'+f.reason));
+          for(const reason of reasons)line(row,reason+'。','pv-note');
+          if(!reasons.size)line(row,'这些方向都能完成前两步。','pv-note');
+          body.append(row);
+        }
+      }
+      for(const [c,d] of start.accepted){
+        const sets=start.tables.map(t=>{
+          const choices=[...new Set(t.rows.flatMap(r=>r.filter(([i])=>i===c).map(([,v])=>v)))];
+          return choices.length?pad(t.id)+' 号允许 '+arrows(choices.sort()):null;
+        }).filter(Boolean);
+        line(body,'看 '+cell(c)+' 格，'+sets.join('，')+'。同一格在各队中必须取相同方向，合并后只剩 '+glyph[d]+'。','pv-result');
+      }
+      const details=el('details','pv-more');
+      details.append(el('summary','',`查看合并后仍可行的 ${start.matches.length} 种组合`));
+      for(const match of start.matches)line(details,values(match));
+      body.append(details);
+    }
+    function lead(body,node,known){
+      const t=team(node.team),step=node.step;
+      const walk=t.points.slice(0,step+1).map(point).join(' → ');
+      line(body,at(node)+'　'+walk,'pv-route');
+      const rules=createWaltzRules(size),deps=new Set();
+      for(let i=1;i<=step;i++){
+        const p=t.points[i],coords=[p];
+        if(i%3===0)coords.push(...rules.splitFeet(p,t.split[i/3-1]));
+        for(const [x,y] of coords)if(known.has(y*size+x))deps.add(y*size+x);
+      }
+      if(deps.size)line(body,'本次检查沿用 '+values([...deps].map(c=>[c,known.get(c)]))+'。');
+      if(step%3===0){
+        const feet=rules.splitFeet(t.points[step],t.split[step/3-1]);
+        line(body,'先触发 '+point(t.points[step])+'，再同时点地 '+feet.map(point).join('、')+'。激光移完后收腿。');
+      }
+      if(node.direct)line(body,'逐个尝试四个方向。每队只推到第一个还不知道方向的格子，已经发生的碰撞足以排除对应方向。');
+      else if(node.shift){
+        const offset=node.shift.map(d=>d>(size+1)/2?d-size-1:d);
+        const shifts=[offset[0]&&('向'+(offset[0]>0?'右':'左')+Math.abs(offset[0])+' 格'),offset[1]&&('向'+(offset[1]>0?'下':'上')+Math.abs(offset[1])+' 格')].filter(Boolean);
+        line(body,'落脚前，激光'+(shifts.length?'相对初始位置'+shifts.join('、'):'与初始盘面重合')+'。按实际舞步检查每种方向，若中途已违规，后面的方向无需再试。');
+      }
+    }
+    // Reproduce the actual collision using only the assumptions on this branch.
+    function collisionSteps(row,r,known){
+      const more=el('details','pv-replay');
+      more.append(el('summary','','逐步核对这次冲突'));
+      more.ontoggle=()=>{
+        if(!more.open||more.children.length>1)return;
+        const rules=createWaltzRules(size),t=team(r.team),map=new Map([...known,...r.values]);
+        const trial=Array.from({length:size*size},(_,i)=>map.get(i)??-1);
+        const trace=rules.submissionTrace({dots,arrows:trial},t);
+        const seq=el('ol','pv-sequence');
+        for(const {land,split} of trace.steps){
+          for(const action of [land,split].filter(Boolean)){
+            const i=action.step,p=t.points[i],tap=action.kind==='split';
+            const feet=tap?rules.splitFeet(p,t.split[i/3-1]):[p];
+            const path=tap?'在 '+feet.map(point).join('、')+' 点地':point(t.points[i-1])+' → '+point(p);
+            const used=feet.map(([x,y])=>[x+y*size,trial[x+y*size]]);
+            const move=action.motions.length?'，触发 '+values(used):'';
+            const end=action.failure?'。'+action.failure.reason:tap?'，安全后收腿。':'，安全。';
+            seq.append(el('li','',path+move+end));
+          }
+        }
+        more.append(seq);
+      };
+      row.append(more);
+    }
+    function exclude(body,node,known){
+      const groups=new Map();
+      for(const r of node.rejected){
+        if(!r.reason)continue;
+        const reason=at(r)+(r.kind==='split'?'点地':'')+'，'+r.reason;
+        if(!groups.has(reason))groups.set(reason,[]);
+        groups.get(reason).push(r);
+      }
+      for(const [why,choices] of groups){
+        const row=el('div','pv-option');
+        row.append(el('strong','','排除 '+choices.map(r=>values(r.values)).join(' 或 ')));
+        line(row,why+'。');
+        if(choices.length>1)line(row,'以下用第一组方向演示相同的冲突。','pv-note');
+        collisionSteps(row,choices[0],known);body.append(row);
+      }
+      for(const r of node.rejected.filter(r=>!r.reason)){
+        const sub=el('details','pv-more pv-branch');
+        sub.append(el('summary','','排除 '+values(r.values)+'　沿 '+at(r)+' 继续检查，所有组合均冲突'));
+        const inner=el('div','pv-inside');
+        sub.append(inner);body.append(sub);
+        sub.ontoggle=async()=>{
+          if(!sub.open||inner.dataset.done)return;
+          inner.dataset.done='1';inner.textContent='正在核对后续舞步…';
+          const assumed=new Map([...known,...r.values]);
+          try{
+            const child=await compute({...input,assumptions:[...assumed]});
+            if(!child){delete inner.dataset.done;sub.open=false;return;}
+            inner.replaceChildren();
+            line(inner,'暂时假设 '+values(r.values)+'。','pv-assume');
+            if(child.reason)line(inner,at(child)+'，'+child.reason+'。');
+            else{
+              lead(inner,child,assumed);
+              exclude(inner,child,assumed);
+              line(inner,'这里没有能继续完成舞步的方向，因此上面的假设不成立。');
+            }
+          }catch(e){delete inner.dataset.done;inner.textContent='未能展开，请收起后重试。';console.error(e);}
+        };
+      }
+    }
+    function paint(){
+      if(!rows.length)return;
+      const item=rows[index],known=new Map([...item.before,...item.node.accepted]);
+      board(get('proof-map'),puzzle,known,new Set(item.node.accepted.map(([c])=>c)));
+      get('proof-tally').textContent='已确定 '+known.size+' / '+size*size+' 格（含已知中心）';
+      get('proof-map').setAttribute('aria-label',values([...known]));
+      select.value=String(index);prev.disabled=!index;next.disabled=index===rows.length-1;
+      all.textContent=expanded?'逐步查看':'展开全部步骤';
+      rows.forEach((row,i)=>{
+        row.el.classList.toggle('pv-active',i===index);
+        row.el.querySelector('summary').setAttribute('aria-current',i===index?'step':'false');
+        row.el.open=expanded||i===index;
+      });
+    }
+    function go(i,scroll=true){
+      index=Math.min(rows.length-1,Math.max(0,i));paint();
+      if(scroll&&rows[index])list.scrollTop=rows[index].el.offsetTop-list.offsetTop;
+    }
+    function populate(data){
+      let known=new Map([[center,input.centerDir]]);
+      rows=[];list.replaceChildren();select.replaceChildren();
+      [data.start,...data.path].forEach((node,i)=>{
+        const card=el('details','pv-card'),body=el('div','pv-body');
+        const text=(i+1)+'　'+values(node.accepted);
+        const label=i?at(node):early.pair.map(pad).join('、')+' 号前两步';
+        const summary=el('summary');
+        summary.append(el('strong','',text),el('span','',label));
+        summary.onclick=e=>{
+          e.preventDefault();go(i,!expanded);
+          if(!expanded&&matchMedia('(max-width:720px)').matches)summary.scrollIntoView({block:'start'});
+        };
+        card.append(summary,body);list.append(card);
+        rows.push({node,before:known,el:card});
+        select.add(new Option(text,String(i)));
+        if(!i)first(body,node);
+        else{
+          lead(body,node,known);
+          exclude(body,node,known);
+          line(body,'其余可能均被排除，可以确定 '+values(node.accepted)+'。','pv-result');
+        }
+        known=new Map([...known,...node.accepted]);
+      });
+      if(!puzzle.arrows.every((d,i)=>known.get(i)===d))throw new Error('推导与独立校验不一致');
+      nav.hidden=false;go(0,false);
+    }
+    async function show(tab){
+      const replay=tab==='moves';
+      get('proof-by-cell').setAttribute('aria-pressed',String(!replay));
+      get('proof-by-team').setAttribute('aria-pressed',String(replay));
+      logic.hidden=replay;moves.hidden=!replay;
+      if(replay||started)return;
+      started=true;nav.hidden=true;list.textContent='正在逐格核对方向…';
+      try{
+        const active=job,answer=await compute(input);
+        if(answer&&job===active&&modal.open)populate(answer);
+      }catch(e){
+        started=false;rows=[];nav.hidden=true;
+        list.textContent='未能生成完整推理，请关闭后重试。';console.error(e);
+      }
+    }
+    function open(tab){
+      job={};started=false;rows=[];index=0;expanded=false;
+      get('proof-map').getContext('2d').clearRect(0,0,760,760);
+      get('proof-tally').textContent='';list.replaceChildren();
+      WaltzMoveNotes.mount(moves,puzzle);
+      get('proof-by-cell').onclick=()=>show('logic');
+      get('proof-by-team').onclick=()=>show('moves');
+      prev.onclick=()=>go(index-1);next.onclick=()=>go(index+1);
+      select.onchange=()=>go(Number(select.value));
+      all.onclick=()=>{expanded=!expanded;go(index);};
+      modal.onclose=()=>{job=null;stop();moves.replaceChildren();list.replaceChildren();rows=[];};
+      modal.showModal();modal.scrollTop=0;show(tab);
+    }
+    const buttons=el('div','pv-buttons');
+    buttons.append(button('逐格查看完整推理',()=>open('logic'),'proof-open'),
+      button('按舞队逐步复盘',()=>open('moves'),'proof-moves'));
+    host.append(buttons);
+  }
+  root.WaltzProofView={attach};
+})(globalThis);

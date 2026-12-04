@@ -447,7 +447,8 @@
     proof.open=false;
     proof.replaceChildren(summary);
     const add=text=>{const line=document.createElement('p');line.textContent=text;proof.append(line);};
-    add(`只使用初始激光、已知 ${centerLabel(p)} 和这几队各自的前两步。逐一排除跨过激光或落脚后被扫到的方向，再要求各队经过同一格时使用相同的箭头。`);
+    WaltzProofView.attach(proof,p,runEngine);
+    add(`开局只使用初始激光、已知 ${centerLabel(p)} 和这几队各自的前两步。逐一排除跨过激光或落脚后被扫到的方向，再要求各队经过同一格时使用相同的箭头。`);
     for(const id of early.pair){
       const t=dancers.find(team=>team.id===id);
       add(idLabel(id)+' 号走 '+t.points.slice(0,3).map(([x,y])=>coord(size,y*size+x)).join(' → '));
@@ -527,6 +528,8 @@
           report.textContent='请点击与当前最后一格相邻的格子。';
           return;
         }
+        const pacing=inference.pacingError([...path,[x,y]]);
+        if(pacing){report.textContent=pacing;return;}
         path.push([x,y]);
         clearProof();
         showRoute();
@@ -534,7 +537,7 @@
       });
       return button;
     }));
-    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · ${Math.max(0,path.length-1)} / 10 步。按顺序点格，0 为起点。`;
+    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · ${Math.max(0,path.length-1)} / 10 步。0 为起点。每队最多直接折返一次，同一格、同一条边最多经过两次。`;
     const splitCount=Math.max(0,Math.floor((path.length-1)/3));
     get('route-split-settings').hidden=!splitCount;
     routeSplits.replaceChildren(...Array.from({length:splitCount},(_,index)=>{
@@ -617,7 +620,7 @@
   // Standalone source files opened via file:// cannot import sibling scripts in a worker.
   function runEngine(method,config){
     const modules=[...document.scripts].filter(s=>s.dataset.engine!==undefined||
-      /\/(rules|early|short-routes|generator)\.js(?:\?|$)/.test(s.src));
+      /\/(rules|early|short-routes|generator|proof-engine)\.js(?:\?|$)/.test(s.src));
     const local=location.protocol==='file:'&&modules.some(s=>s.src);
     if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
     const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
@@ -988,6 +991,6 @@
   get('cue').textContent=openingCue();
   showTiming();
   controls();
-  if(previousPuzzleRejected)get('message').textContent='上次保存的题目不符合新版短路线或推理条件，本次使用新版默认题。';
+  if(previousPuzzleRejected)get('message').textContent='上次保存的题目不符合新版路线或推理条件，本次使用新版默认题。';
   window.requestAnimationFrame(render);
 })();
