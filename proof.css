@@ -82,3 +82,8 @@
 
 .proof-notice{display:inline-block;font-size:.7rem;font-weight:400;color:#c6d8e4;white-space:nowrap}
 @media(max-width:350px){.sheet-actions{grid-template-columns:1fr}}
+.pv-grade{color:#b8d6e7;font-size:.9rem;line-height:1.65}
+.pv-branch{margin:9px 0;padding:6px 10px;border-left:2px solid #597898;background:#0e1c2c;overflow-wrap:anywhere}
+.pv-branch>.pv-branch{border-color:#bb975b;background:#192c40}
+.pv-branch>summary{cursor:pointer;color:#ffda94;padding:5px 0}
+@media(max-width:720px){.pv-branch{padding:4px 6px}}

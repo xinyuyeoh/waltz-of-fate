@@ -237,10 +237,55 @@
       index=Math.min(rows.length-1,Math.max(0,i));paint();
       if(scroll&&rows[index])list.scrollTop=rows[index].el.offsetTop-list.offsetTop;
     }
+    // Keep each conditional deduction local to its own branch. The main
+    // board advances only when the other three directions have been ruled out.
+    function branch(body,c,d,tree,prior){
+      const trial=new Map(prior).set(c,d),assume='假设 '+values([[c,d]]);
+      if(tree.team!==undefined){
+        const arrows=Array.from({length:size*size},(_,i)=>trial.get(i)??-1);
+        const hit=createWaltzRules(size).submissionTrace({dots,arrows},team(tree.team)).failure;
+        if(!hit||hit.step!==tree.step||!['blocked','sweep'].includes(hit.type))throw Error('冲突复核失败');
+        const row=el('div','pv-branch');
+        line(row,assume+'，'+at(tree)+'。'+hit.reason);
+        collisionSteps(row,{...tree,values:[]},trial);body.append(row);
+        return;
+      }
+      const box=el('details','pv-branch');
+      box.append(el('summary','',assume+'，展开下一层排除过程'));
+      box.ontoggle=()=>{
+        if(!box.open||box.children.length>1)return;
+        function explain(t){
+          if(t.chain){
+            for(const s of t.chain){
+              line(box,'在上述假设下，先判断 '+cell(s.cell)+'。');
+              for(const r of s.rejected)branch(box,s.cell,r.dir,r.tree,trial);
+              trial.set(s.cell,s.dir);
+              line(box,'仅在这个分支中可确定 '+values([[s.cell,s.dir]])+'。','pv-result');
+            }
+            explain(t.end);
+          }else if(t.branches){
+            line(box,'逐一尝试 '+cell(t.cell)+' 的四个方向。');
+            t.branches.forEach((sub,d)=>branch(box,t.cell,d,sub,trial));
+            line(box,cell(t.cell)+' 四个方向均不成立。');
+          }else{
+            const arrows=Array.from({length:size*size},(_,i)=>trial.get(i)??-1);
+            const hit=createWaltzRules(size).submissionTrace({dots,arrows},team(t.team)).failure;
+            line(box,at(t)+'。'+hit.reason);
+            collisionSteps(box,{...t,values:[]},new Map(trial));
+          }
+        }
+        explain(tree);line(box,'排除 '+values([[c,d]])+'。');
+      };
+      body.append(box);
+    }
     function populate(data){
       let known=new Map(givens);
       rows=[];list.replaceChildren();select.replaceChildren();
-      const steps=data.start.accepted.length?[data.start,...data.path]:data.path;
+      const graded=!!puzzle.grade,counts=[0,0,0,0];
+      const info=get('proof-grade');
+      info.hidden=!graded;
+      info.textContent=graded?WaltzDifficulty.summary(data)+'。层数按同时假设的格子数计算。分支内暂定的箭头仅在该分支有效。':'';
+      const steps=graded?data.path.map(s=>({...s,accepted:[[s.cell,s.dir]]})):data.start.accepted.length?[data.start,...data.path]:data.path;
       if(!steps.length){
         board(get('proof-map'),puzzle,known,new Set());
         get('proof-map').setAttribute('aria-label',values([...known]));
@@ -261,7 +306,8 @@
         const node={...step,accepted:[accepted]};
         const card=el('details','pv-card'),body=el('div','pv-body');
         const text=(i+1)+'　'+values(node.accepted);
-        const label=node.local?prefixLabel(node.scope):step===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
+        const depth=graded?['','单层','双层','三层'][step.depth]+' · 第 '+(++counts[step.depth])+' 次':'';
+        const label=graded?depth:node.local?prefixLabel(node.scope):step===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
         const summary=el('summary');
         summary.append(el('strong','',text),el('span','',label));
         summary.onclick=e=>{
@@ -270,7 +316,14 @@
         };
         card.append(summary,body);list.append(card);
         rows.push({node,before:known,el:card});
-        select.add(new Option(text,String(i)));
+        select.add(new Option(graded?text+' · '+depth:text,String(i)));
+        if(graded){
+          line(body,'结合已确定的箭头，逐一排除 '+cell(step.cell)+' 的其他方向。');
+          for(const r of step.rejected)branch(body,step.cell,r.dir,r.tree,prior);
+          line(body,'只剩 '+values(node.accepted)+'，可以填入盘面。','pv-result');
+          known=new Map([...known,...node.accepted]);
+          return;
+        }
         if(step===data.start)first(body,node);
         else if(!i)first(body,data.start);
         if(step!==data.start||node.local){
@@ -296,7 +349,7 @@
       if(replay||started)return;
       started=true;nav.hidden=true;list.textContent='正在逐格核对方向…';
       try{
-        const answer=cache.get(puzzle)??await compute(input);
+        const answer=puzzle.grade??cache.get(puzzle)??await compute(input);
         if(answer&&!closed&&modal.open){
           populate(answer);
           cache.set(puzzle,answer);
@@ -308,7 +361,7 @@
       }
     }
     get('proof-map').getContext('2d').clearRect(0,0,760,760);
-    get('proof-tally').textContent='';list.replaceChildren();
+    get('proof-grade').hidden=true;get('proof-tally').textContent='';list.replaceChildren();
     WaltzMoveNotes.mount(moves,puzzle);
     const replayTeam=moves.querySelector('.mn-team');
     if(saved.team){

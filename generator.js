@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=14;
+  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=15;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const maxClues=size=>size*size-1;
@@ -366,9 +366,15 @@
   }
 
   function makePuzzle(size,routes,dots,deadline,observedSplits,config){
-    const {centerDir,clueCount,givens:exact,preferred,checkProof}=config;
+    const {centerDir,clueCount,givens:exact,preferred,checkProof,difficulty}=config;
+    const finishEdited=(answer,pairs)=>{
+      if(!difficulty)return finish(size,dots,answer,pairs,{checkProof});
+      if(answer.error)return answer;
+      if(!pairs)return openingError();
+      return root.WaltzDifficulty.attach({size,dots,...answer,givens:pairs,inference:true,starts:[],goal:[-1,-1],ruleVersion},difficulty);
+    };
     const solve=pairs=>validate(size,routes,dots,deadline,observedSplits,pairs);
-    if(exact)return finish(size,dots,solve(exact),exact,{checkProof});
+    if(exact)return finishEdited(solve(exact),exact);
     let last;
     for(const dir of !clueCount?[undefined]:centerDir===undefined?turns:[centerDir]){
       const base=asPairs(size,dir);
@@ -386,7 +392,7 @@
       }
       if(!result.error){
         const pairs=selectClues(size,dots,result,base,clueCount);
-        result=finish(size,dots,pairs&&pairs.length>base.length?solve(pairs):result,pairs,{checkProof});
+        result=finishEdited(pairs&&pairs.length>base.length?solve(pairs):result,pairs);
       }
       if(result.puzzle||['coverage','length','pacing'].includes(result.code))return result;
       if(!last||result.code==='opening'||!last.code)last=result;
@@ -396,14 +402,14 @@
   }
 
   const validCast=n=>n===10||n===12;
-  function build({size,routes,initialDots,observedSplits,centerDir,givens,clueCount=givens?.length??1,preferred,teamCount,previousDots}){
+  function build({difficulty,size,routes,initialDots,observedSplits,centerDir,givens,clueCount=givens?.length??1,preferred,teamCount,previousDots}){
     if(!validSize(size))return {error:'请检查盘面边长。'};
     // Old saved rounds can still be played. A newly edited round has a fixed cast.
     if(teamCount!==undefined&&(!validCast(teamCount)||routes?.length!==teamCount))
       return {error:'请选择 10 组或 12 组舞者，并为每组设置路线。'};
     if(!validCount(size,clueCount)||(givens!==undefined&&(!Array.isArray(givens)||givens.length!==clueCount)))
       return {error:`初始公开箭头数量须为 0–${maxClues(size)} 的整数。`};
-    const config={centerDir,clueCount,givens,preferred,checkProof:teamCount!==undefined};
+    const config={difficulty,centerDir,clueCount,givens,preferred,checkProof:teamCount!==undefined};
     if(initialDots)return makePuzzle(size,routes,initialDots,Date.now()+validationMs,observedSplits,config);
 
     // On edited choreography try small changes to the previous layout first,
@@ -470,13 +476,14 @@
     }
     return null;
   }
-  function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid}={}){
+  function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid,difficulty}={}){
     if(!validSize(size)||!validCount(size,clueCount)||!validCast(teamCount)||
         (clueCount>0&&centerDir!==undefined&&!turns.includes(centerDir)))return {error:'请检查盘面、公开箭头和舞队数量。'};
     // Ten regular landings plus up to three pairs of split feet, and a start.
     const limit=teamCount*(maxSteps+2*Math.floor(maxSteps/3));
     if(size*size>limit+Math.min(teamCount,clueCount))
       return {code:'capacity',error:`${teamCount} 组每组最多走 10 步，连同双分点地和公开起点，最多能给 ${limit+Math.min(teamCount,clueCount)} 格提供信息。当前盘面有 ${size*size} 格，请缩小盘面。`};
+    if(difficulty)return root.WaltzGraded.generate({size,teamCount,centerDir,clueCount,avoid,difficulty});
     // Prefer fresh boards, joint openings, and deductions that can be
     // checked locally. Stop after a few successes to keep the editor responsive.
     let best=null,bestScore=-Infinity,successes=0;

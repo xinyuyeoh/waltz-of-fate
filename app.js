@@ -8,7 +8,7 @@
       const size=saved.size??10;
       const {puzzle:checked}=inference.build({size,routes:saved.dancers.map(t=>t.points),
         initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
-        givens:inference.givens(saved)});
+        difficulty:saved.grade?.level,givens:inference.givens(saved)});
       if(!checked)previousPuzzleRejected=true;
       else puzzle=checked;
     }
@@ -449,6 +449,18 @@
   const centerInput=get('center-dir'),clueInput=get('clue-count');
   let extraRoutes=[];
   let routes,draftSplits,draftSize,draftDots,draftPuzzle,task;
+  const difficulty=get('difficulty');
+  function describeLevel(){
+    get('level-hint').textContent=({
+      '':'保留原出题方式，不限制推理层数。选择分档后，程序会逐格核对推理难度。',
+      intro:'每次只需假设一个格子的方向。可以合看多队舞步，也可以沿用已经确定的箭头。',
+      easy:'全题最少需要 3 次双层推理，其余均为单层。双层指假设 A 后，还要在此条件下尝试 B。',
+      medium:'全题最少需要 4 次或更多双层推理，无三层。优先选择双层占待填格 10%–25% 的题。',
+      hard:'至少有一次必须在 A、B 两个假设下再尝试 C。最多三层，优先选择双层占 20%–35%、三层占 5%–10% 的题。'
+    })[difficulty.value];
+  }
+  difficulty.addEventListener('change',()=>{clearReport();describeLevel();});
+  const gradeLabel=p=>p.grade?' · '+WaltzDifficulty.summary(p.grade):'';
   const chosenCenter=()=>!clueInput.valueAsNumber||centerInput.value===''?undefined:Number(centerInput.value);
   function updatePicker(index=0){
     routeTeam.replaceChildren(...routes.map((_,i)=>new Option(`第 ${i+1} 组`,String(i))));
@@ -461,7 +473,7 @@
     centerInput.disabled=!(count>0);
     const i=inference.centerIndex(draftSize),dir=chosenCenter()??(keepLasers.checked?draftPuzzle?.arrows[i]:undefined);
     const remaining=clueInput.validity.valid?`本题需填 ${draftSize**2-count} 格。`:'';
-    get('clue-hint').textContent=`可设 0–${max} 格。0 不公开，1 公开中心，更多由程序分散选取。${remaining}`;
+    get('clue-hint').textContent=`可设 0–${max} 格。0 不公开，1 公开中心，更多由程序按题目选取。${remaining}`;
     get('center-hint').textContent=centerInput.disabled?'中心格也由选手推理。若原题无法通过校验，请点「自动出题」。':
       `${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 计入公开数量${draftSize%2?'。':'，取中央四格的左上格。'}`;
     get('draft-summary').textContent=`路线草稿 · ${routes.length} 组 · ${draftDots?draftDots.length+' 个初始红点':'红点待生成'}`;
@@ -578,9 +590,10 @@
     teamCount.value=routes.length>10?'12':'10';
     centerInput.value='';
     draftPuzzle=puzzle;
+    difficulty.value=puzzle.grade?.level??'';describeLevel();
     clueInput.value=String(puzzle.givens.length);
     updatePicker();
-    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)}`;
+    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)}${gradeLabel(puzzle)}`;
     resizeCast();
     settings.showModal();
     settings.scrollTop=0;
@@ -622,7 +635,7 @@
   // Standalone source files opened via file:// cannot import sibling scripts in a worker.
   function runEngine(method,config){
     const modules=[...document.scripts].filter(s=>s.dataset.engine!==undefined||
-      /\/(rules|early|short-routes|wide-routes|propagation|generator|proof-engine)\.js(?:\?|$)/.test(s.src));
+      /\/(rules|early|short-routes|wide-routes|propagation|generator|difficulty|level-layouts|graded|proof-engine)\.js(?:\?|$)/.test(s.src));
     const local=location.protocol==='file:'&&modules.some(s=>s.src);
     if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
     const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
@@ -656,10 +669,11 @@
   generateRoutes.addEventListener('click',async()=>{
     if(task||!editor.reportValidity())return;
     const result=await run('createRound',{size:draftSize,teamCount:Number(teamCount.value),
-      centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber,avoid:draftDots});
+      difficulty:difficulty.value,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber,avoid:draftDots});
     if(!result)return;
     if(result.error){
       report.textContent=result.error;
+      if(difficulty.value)return;
       if(result.alternative){
         const next=result.alternative,more=document.createElement('button');
         more.type='button';more.className='quiet';
@@ -698,6 +712,10 @@
     updatePicker();
     const lengths=routes.map(r=>r.length-1);
     report.textContent=`已生成 ${routes.length} 组，每组 ${Math.min(...lengths)}–${Math.max(...lengths)} 步，自动配置 ${next.dots.length} 个红点。${next.early.pair.map(idLabel).join("、")} 号前 ${next.early.steps} 步可推得新箭头，全盘唯一。点击「验证并使用」换题。`;
+    if(next.grade){
+      const i=next.grade.path.findIndex(s=>s.depth>1);
+      report.textContent=WaltzDifficulty.summary(next.grade)+'。'+(i<0?'':('第 '+(i+1)+' 个待填格首次需要多层推理。'))+report.textContent;
+    }
     showRoute();
   }
   get('apply-edits').addEventListener('click',()=>editor.requestSubmit());
@@ -721,7 +739,7 @@
       JSON.stringify(draftSplits)===JSON.stringify(source.dancers.map(t=>t.split));
     const result=await run('build',{
       size:draftSize,routes,teamCount:Number(teamCount.value),observedSplits:draftSplits,
-      centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferred:draftPuzzle?.arrows,
+      difficulty:difficulty.value,centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferred:draftPuzzle?.arrows,
       initialDots:keepLasers.checked?draftDots:undefined,previousDots:draftDots
     });
     if(!result)return;
@@ -735,8 +753,8 @@
     mountBoards();
     mountRoster();
     resetRound();
-    get('message').textContent=`新题已通过校验，${clueLabel(puzzle)}，待填的 ${puzzle.size**2-puzzle.givens.length} 格均可唯一推导。`;
-    try{localStorage.setItem(storageKey,JSON.stringify(puzzle));}catch{}
+    get('message').textContent=`新题已通过校验，${clueLabel(puzzle)}，待填的 ${puzzle.size**2-puzzle.givens.length} 格均可唯一推导${gradeLabel(puzzle)}。`;
+    try{localStorage.setItem(storageKey,JSON.stringify({...puzzle,grade:puzzle.grade&&{level:puzzle.grade.level}}));}catch{}
     settings.close();
   });
   get('help').addEventListener('click',()=>get('rules').showModal());

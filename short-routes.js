@@ -578,5 +578,5 @@
     }
     return randomBoards(Math.min(deadline,Date.now()+1600));
   }
-  root.WaltzShort={generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
+  root.WaltzShort={layouts,transform,varyStarts,varyDots,generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
 })(globalThis);

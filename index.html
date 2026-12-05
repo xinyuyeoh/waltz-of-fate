@@ -5,32 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=scratch1">
-  <link rel="stylesheet" href="proof.css?v=scratch1">
-  <link rel="stylesheet" href="move-notes.css?v=scratch1">
-  <link rel="stylesheet" href="scratch.css?v=scratch1">
+  <link rel="stylesheet" href="style.css?v=levels1">
+  <link rel="stylesheet" href="proof.css?v=levels1">
+  <link rel="stylesheet" href="move-notes.css?v=levels1">
+  <link rel="stylesheet" href="scratch.css?v=levels1">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=scratch1"></script>
-  <script defer src="short-routes.js?v=scratch1"></script>
-  <script defer src="wide-routes.js?v=scratch1"></script>
-  <script defer src="propagation.js?v=scratch1"></script>
-  <script defer src="generator.js?v=scratch1"></script>
+  <script defer src="early.js?v=levels1"></script>
+  <script defer src="short-routes.js?v=levels1"></script>
+  <script defer src="wide-routes.js?v=levels1"></script>
+  <script defer src="propagation.js?v=levels1"></script>
+  <script defer src="generator.js?v=levels1"></script>
+  <script defer src="difficulty.js?v=levels1"></script>
+  <script defer src="level-layouts.js?v=levels1"></script>
+  <script defer src="graded.js?v=levels1"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=scratch1"></script>
+  <script defer src="stage.js?v=levels1"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="scratch-lasers.js?v=scratch1"></script>
-  <script defer src="scratch.js?v=scratch1"></script>
-  <script defer src="drawing.js?v=scratch1"></script>
-  <script defer src="route-zip.js?v=scratch1"></script>
-  <script defer src="route-export.js?v=scratch1"></script>
-  <script defer src="proof-engine.js?v=scratch1"></script>
-  <script defer src="move-notes.js?v=scratch1"></script>
-  <script defer src="proof-view.js?v=scratch1"></script>
-  <script defer src="app.js?v=scratch1"></script>
+  <script defer src="scratch-lasers.js?v=levels1"></script>
+  <script defer src="scratch.js?v=levels1"></script>
+  <script defer src="drawing.js?v=levels1"></script>
+  <script defer src="route-zip.js?v=levels1"></script>
+  <script defer src="route-export.js?v=levels1"></script>
+  <script defer src="proof-engine.js?v=levels1"></script>
+  <script defer src="move-notes.js?v=levels1"></script>
+  <script defer src="proof-view.js?v=levels1"></script>
+  <script defer src="app.js?v=levels1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -156,6 +159,15 @@
       <label for="team-count">舞队数量</label>
       <select id="team-count"><option value="10">10 组</option><option value="12">12 组</option></select>
       <span class="setting-hint">每队走 5–10 步，自动编排时同一队不会重复走同一条边。</span>
+      <label for="difficulty">推理难度</label>
+      <select id="difficulty" aria-describedby="level-hint">
+        <option value="">不限（原出题模式）</option>
+        <option value="intro">入门 · 全程单层</option>
+        <option value="easy">简单 · 恰好 3 次双层</option>
+        <option value="medium">中等 · 至少 4 次双层</option>
+        <option value="hard">困难 · 需要三层</option>
+      </select>
+      <span class="setting-hint" id="level-hint" aria-live="polite"></span>
       <label for="clue-count">初始公开箭头数量</label>
       <input id="clue-count" type="number" min="0" max="24" value="1" required aria-describedby="clue-hint">
       <span class="setting-hint" id="clue-hint"></span>
@@ -203,6 +215,7 @@
         <h3>初始激光与已推得的箭头</h3>
         <canvas id="proof-map" width="760" height="760"></canvas>
         <div class="pv-key"><span>金色为已知箭头</span><span>绿色为本步推得</span></div>
+        <p id="proof-grade" class="pv-grade" hidden></p>
         <p id="proof-tally" aria-live="polite"></p>
         <div id="proof-navigation" hidden>
           <label>跳到第几步<select id="proof-index"></select></label>
