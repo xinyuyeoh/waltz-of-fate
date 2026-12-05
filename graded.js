@@ -44,7 +44,8 @@
     const {size,teamCount,centerDir,clueCount,avoid,difficulty:level}=config;
     const D=root.WaltzDifficulty,S=root.WaltzShort,c=root.WaltzInference.centerIndex(size);
     const deadline=Date.now()+7500,seen=new Set();
-    let best,score=Infinity,successes=0;
+    let best,score=Infinity;
+    const verified=[];
     const measure=(p,target)=>D.measure(p,{target,deadline:Math.min(deadline,Date.now()+650)});
     function attempt(p){
       if(Date.now()>=deadline)return best||true;
@@ -84,12 +85,11 @@
       const [,,two,three]=grade.counts;
       const ratio=level==='medium'?dist(two/n,.10,.25):level==='hard'?dist(two/n,.20,.35)+dist(three/n,.05,.10):0;
       const cost=100*ratio+(grade.path[0].depth>1?4:0)+(start.pair.length<2?6:0)+start.steps+(key(avoid)===key(p.dots)?100:0);
-      if(cost<score){
-        const result=check(p,level,grade);
-        if(!result.puzzle)return;
-        best=result;score=cost;
-      }
-      if(best&&(score<=2||++successes>=5))return best;
+      const result=check(p,level,grade);
+      if(!result.puzzle)return;
+      verified.push(result.puzzle);
+      if(cost<score){best=result;score=cost;}
+      if(verified.length>=5)return best;
     }
     // A last unknown cell never needs a second simultaneous assumption.
     const remaining=size*size-clueCount;
@@ -111,7 +111,12 @@
     }
     if(!best&&Date.now()<deadline&&size<=8)S.candidates(config,attempt);
     if(!best&&Date.now()<deadline&&root.WaltzWide?.supports(size,teamCount))root.WaltzWide.candidates(config,attempt);
-    return best||{error:'本次未找到通过「'+D.names[level]+'」分档和唯一解校验的题。当前题目及设置已保留，可重试或另选难度。'};
+    if(best){
+      const fresh=verified.filter(p=>key(p.dots)!==key(avoid));
+      const choices=fresh.length?fresh:verified;
+      return {puzzle:root.WaltzInference.optimize(choices.sort((a,b)=>Number(b===best.puzzle)-Number(a===best.puzzle)))};
+    }
+    return {error:'本次未找到通过「'+D.names[level]+'」分档和唯一解校验的题。当前题目及设置已保留，可重试或另选难度。'};
   }
   root.WaltzGraded={generate};
 })(globalThis);

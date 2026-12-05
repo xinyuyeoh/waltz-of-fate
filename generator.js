@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,minSteps=5,maxSteps=10,ruleVersion=15;
+  const maxTeams=40,minSteps=1,ruleVersion=16;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const maxClues=size=>size*size-1;
@@ -49,7 +49,6 @@
   function lengthError(points,id){
     const count=Array.isArray(points)?Math.max(0,points.length-1):0;
     if(count<minSteps)return `第 ${id} 组目前 ${count} 步，每队至少走 ${minSteps} 步，还需 ${minSteps-count} 步。起点和双分点地不计步。`;
-    if(count>maxSteps)return `第 ${id} 组超过 ${maxSteps} 步，请缩短路线。`;
     return '';
   }
   function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,clues,proof){
@@ -476,19 +475,209 @@
     }
     return null;
   }
+  // A solution is ranked by total travel, then the longest solo, then balance.
+  // This is a bounded search over choreographies, not a global minimum claim.
+  function travel(dancers){
+    const steps=dancers.map(t=>Math.max(0,t.points.length-1));
+    return {steps,min:Math.min(...steps),max:Math.max(...steps),total:steps.reduce((a,b)=>a+b,0)};
+  }
+  const cost=a=>[a.reduce((s,n)=>s+n,0),Math.max(...a),a.reduce((s,n)=>s+n*n,0)];
+  const compare=(a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2];
+  const rank=p=>cost(travel(p.dancers).steps);
+  const prefix=(t,k)=>({...t,points:t.points.slice(0,k+1),moves:t.moves.slice(0,k),split:t.split.slice(0,Math.floor(k/3))});
+  function shorten(original,until,replace=false){
+    const {size,dots,arrows,givens}=original,level=original.grade?.level;
+    const rules=createWaltzRules(size),known=new Map(givens),idx=([x,y])=>x+y*size;
+    let best=original;
+    // Each token must still be witnessed by at least one team. Record the
+    // earliest step covering a square or disproving a one-arrow alternative.
+    function evidence(t){
+      const hits=new Map(),trial=arrows.slice();
+      function visit(p,i){const c=idx(p);if(!hits.has(c))hits.set(c,i);}
+      if(known.has(idx(t.points[0])))visit(t.points[0],1);
+      for(let i=1;i<t.points.length;i++){
+        visit(t.points[i],i);
+        if(i%3===0){
+          hits.set(-1,3);
+          for(const f of rules.splitFeet(t.points[i],t.split[i/3-1]))visit(f,i);
+        }
+      }
+      for(const c of [...hits.keys()])if(c>=0&&!known.has(c)){
+        for(const d of turns)if(d!==arrows[c]){
+          trial[c]=d;
+          const hit=rules.submissionTrace({dots,arrows:trial},t).failure;
+          if(hit)hits.set(arrows.length+c*4+d,hit.step);
+        }
+        trial[c]=arrows[c];
+      }
+      return hits;
+    }
+    function verify(teams){
+      if(new Set(teams.map(t=>JSON.stringify([t.points,t.split]))).size!==teams.length)return {};
+      const answer=validate(size,teams.map(t=>t.points),dots,Math.min(until,Date.now()+950),teams.map(t=>t.split),givens);
+      if(answer.error)return answer;
+      if(level){
+        const p={size,dots,...answer,givens,inference:true,starts:[],goal:[-1,-1],ruleVersion};
+        const grade=root.WaltzDifficulty.measure(p,{target:level,deadline:until});
+        return root.WaltzDifficulty.attach(p,level,grade);
+      }
+      return finish(size,dots,answer,givens,{reorder:true,checkProof:true});
+    }
+    // A proof already names the last observation it used from each team.
+    // Remove the unused tails in one trial, then test shorter alternatives
+    // individually. A different proof can use fewer observations.
+    function reduceGraded(){
+      if(!level)return;
+      const used=best.dancers.map(()=>1);
+      function read(tree){
+        if(tree.chain){tree.chain.forEach(readStep);read(tree.end);}
+        else if(tree.branches)tree.branches.forEach(read);
+        else used[tree.team-1]=Math.max(used[tree.team-1],tree.step);
+      }
+      function readStep(s){for(const r of s.rejected)read(r.tree);}
+      best.grade.path.forEach(readStep);
+      if(used.some((n,i)=>n<best.dancers[i].moves.length)){
+        const result=verify(best.dancers.map((t,i)=>prefix(t,used[i])));
+        if(result.puzzle)best=result.puzzle;
+      }
+      const hits=best.dancers.map(evidence);
+      for(let i=0;i<hits.length&&Date.now()<until;i++){
+        let lo=1;
+        for(const [token,k] of hits[i])if(!hits.some((m,j)=>j!==i&&m.has(token)))lo=Math.max(lo,k);
+        const t=best.dancers[i];
+        let hi=t.moves.length;
+        while(lo<hi&&Date.now()<until){
+          const k=Math.floor((lo+hi)/2),trial=best.dancers.slice();
+          trial[i]=prefix(t,k);
+          const result=verify(trial);
+          if(result.puzzle){best=result.puzzle;hi=k;hits[i]=evidence(trial[i]);}
+          else lo=k+1;
+        }
+      }
+    }
+    function trim(deadline=until){
+      const teams=best.dancers,limits=travel(teams).steps,needs=new Map();
+      teams.forEach((t,i)=>{for(const [token,k] of evidence(t)){
+        if(!needs.has(token))needs.set(token,[]);
+        needs.get(token).push([i,k]);
+      }});
+      const constraints=[...needs.values()].sort((a,b)=>a.length-b.length);
+      const queue=[],seen=new Set();
+      function add(v){
+        const key=v.join('/');
+        if(seen.has(key))return;
+        seen.add(key);
+        const score=cost(v);
+        if(compare(score,rank(best))<0)queue.push({v,score});
+      }
+      add(teams.map(()=>1));
+      // Visit short prefixes first. A second valid board supplies another
+      // necessary constraint, namely a step where that board would collide.
+      while(queue.length&&Date.now()<deadline&&seen.size<18000){
+        queue.sort((a,b)=>compare(b.score,a.score));
+        const {v}=queue.pop();
+        let missing=constraints.find(row=>!row.some(([i,k])=>v[i]>=k));
+        if(!missing){
+          const result=verify(teams.map((t,i)=>prefix(t,v[i])));
+          if(result.puzzle){best=result.puzzle;return;}
+          if(result.alternatives){
+            const other=result.alternatives.find(a=>a.some((d,i)=>d!==arrows[i]));
+            if(other){
+              missing=[];
+              teams.forEach((t,i)=>{
+                const hit=rules.submissionTrace({dots,arrows:other},t).failure;
+                if(hit)missing.push([i,hit.step]);
+              });
+              constraints.unshift(missing);
+            }
+          }
+          if(!missing)missing=v.flatMap((k,i)=>k<limits[i]?[[i,k+1]]:[]);
+        }
+        for(const [i,k] of missing){const next=v.slice();next[i]=k;add(next);}
+      }
+    }
+    reduceGraded();
+    trim(replace?Math.min(until,Date.now()+250):until);
+    if(replace&&Date.now()<until){
+      // Try different paths as well as shorter endings. Only replay candidates
+      // that retain all witnesses previously supplied by the replaced team alone.
+      const pool=root.WaltzShort.paths(best,Math.min(until,Date.now()+260));
+      const cache=new Map(),hits=t=>{
+        if(!cache.has(t))cache.set(t,evidence(t));
+        return cache.get(t);
+      };
+      const order=best.dancers.map((_,i)=>i).sort((i,j)=>best.dancers[j].moves.length-best.dancers[i].moves.length);
+      for(const i of order){
+        if(Date.now()>=until)break;
+        const teams=best.dancers,t=teams[i],need=new Set(hits(t).keys());
+        for(const other of teams)if(other!==t)for(const token of hits(other).keys())need.delete(token);
+        const options=[];
+        for(const alt of pool){
+          if(Date.now()>=until)break;
+          const row=hits(alt);
+          let k=1;
+          for(const token of need){k=Math.max(k,row.get(token)??Infinity);if(k>=t.moves.length)break;}
+          if(k<t.moves.length)options.push({alt,k});
+        }
+        for(const {alt,k} of options.sort((a,b)=>a.k-b.k).slice(0,16)){
+          if(Date.now()>=until)break;
+          const trial=teams.slice();trial[i]=prefix(alt,k);
+          const result=verify(trial);
+          if(result.puzzle){best=result.puzzle;break;}
+        }
+      }
+      // One team may need a longer route if this lets another finish much
+      // earlier. Compare the combined travel, without imposing a solo cap.
+      const teams=best.dancers,swaps=[];
+      for(const i of order)for(const j of order){
+        if(i===j||Date.now()>=until)continue;
+        const a=teams[i],b=teams[j],limit=a.moves.length+b.moves.length;
+        if(b.moves.length<2)continue;
+        const need=new Set([...hits(a).keys(),...hits(b).keys()]);
+        for(const t of teams)if(t!==a&&t!==b)for(const token of hits(t).keys())need.delete(token);
+        for(const alt of pool){
+          if(Date.now()>=until)break;
+          const row=hits(alt);
+          let k=1;
+          // Try each shorter ending of b and compute the first step of
+          // the replacement that supplies all remaining observations.
+          for(let h=b.moves.length-1;h>=1;h--){
+            for(const token of need)if((hits(b).get(token)??Infinity)>h)
+              k=Math.max(k,row.get(token)??Infinity);
+            if(k>=limit-1)break;
+            if(k+h<limit)swaps.push({i,j,alt,k,h,saved:limit-k-h});
+          }
+        }
+      }
+      for(const {i,j,alt,k,h} of swaps.sort((a,b)=>b.saved-a.saved).slice(0,40)){
+        if(Date.now()>=until)break;
+        const trial=teams.slice();trial[i]=prefix(alt,k);trial[j]=prefix(teams[j],h);
+        const result=verify(trial);
+        if(result.puzzle){best=result.puzzle;break;}
+      }
+      if(Date.now()<until){reduceGraded();trim();}
+    }
+    return best;
+  }
+  function optimize(candidates){
+    const end=Date.now()+3600;
+    let best=null;
+    for(const p of candidates){
+      const q=shorten(p,Math.min(end,Date.now()+420));
+      if(!best||compare(rank(q),rank(best))<0)best=q;
+      if(Date.now()>=end)break;
+    }
+    return shorten(best,end,true);
+  }
   function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid,difficulty}={}){
     if(!validSize(size)||!validCount(size,clueCount)||!validCast(teamCount)||
         (clueCount>0&&centerDir!==undefined&&!turns.includes(centerDir)))return {error:'请检查盘面、公开箭头和舞队数量。'};
-    // Ten regular landings plus up to three pairs of split feet, and a start.
-    const limit=teamCount*(maxSteps+2*Math.floor(maxSteps/3));
-    if(size*size>limit+Math.min(teamCount,clueCount))
-      return {code:'capacity',error:`${teamCount} 组每组最多走 10 步，连同双分点地和公开起点，最多能给 ${limit+Math.min(teamCount,clueCount)} 格提供信息。当前盘面有 ${size*size} 格，请缩小盘面。`};
     if(difficulty)return root.WaltzGraded.generate({size,teamCount,centerDir,clueCount,avoid,difficulty});
     // Prefer fresh boards, joint openings, and deductions that can be
     // checked locally. Stop after a few successes to keep the editor responsive.
     let best=null,bestScore=-Infinity,successes=0;
     const chooseBy=Date.now()+1000;
-    const alternatives=[];
+    const alternatives=[],verified=[];
     function suggest(candidate){
       if(candidate.dancers.length!==teamCount)return;
       alternatives.push(candidate);
@@ -504,6 +693,7 @@
       const checked=certify(candidate,clueCount);
       if(!checked){if(candidate.requiredCells)suggest(candidate);return null;}
       const score=(same?-10:0)+(checked.early.joint.length?2:0)+checked.localCount/(size*size-clueCount);
+      verified.push(checked);
       if(score>bestScore){best=checked;bestScore=score;}
       return ++successes>=3||Date.now()>=chooseBy||score===3?best:null;
     }
@@ -511,7 +701,7 @@
     if(wide&&!wide.supports(size,teamCount))
       return {code:'layout',error:`自动出题暂不支持 ${size} × ${size}、${teamCount} 组的组合。可以手动编排并验证，或缩小盘面。`};
     const puzzle=(wide?wide:root.WaltzShort).candidates(config,accept)??best;
-    if(puzzle)return {puzzle};
+    if(puzzle)return {puzzle:optimize([best,...verified.filter(p=>p!==best)])};
     // Never change the requested count silently. Offer only an alternative
     // that has independently passed the same uniqueness and proof checks.
     let alternative;
@@ -523,10 +713,11 @@
       alternative=certify(candidate,needed+extra,true,true);
       if(alternative)break;
     }
+    if(alternative)alternative=optimize([alternative]);
     if(alternative?.givens.length===clueCount)return {puzzle:alternative};
     return {code:'search',alternative,error:`本次搜索暂未找到符合 ${size} × ${size}、${teamCount} 组、公开 ${clueCount} 格的唯一解题目。原题已保留，可重试或调整设置。`};
   }
   const generate=config=>createRound(config).puzzle??null;
   function defaultPuzzle(){return certify(root.WaltzShort.defaultPuzzle(),1,false);}
-  root.WaltzInference={generate,createRound,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,minSteps,maxSteps,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
+  root.WaltzInference={generate,createRound,build,validate,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,minSteps,travel,optimize,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(input)};
 })(globalThis);

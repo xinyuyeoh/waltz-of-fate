@@ -220,3 +220,6 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 #difficulty{grid-column:2/-1;justify-self:start;width:min(100%,18rem);min-width:0;padding:7px 9px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px;font:inherit}
 #level-hint{grid-column:2/-1;margin-bottom:5px}
 @media(max-width:540px){#level-hint{grid-column:1/-1}#difficulty{width:100%}}
+#route-lengths{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:6px}
+#route-lengths button{padding:7px 3px;font-size:.85rem;font-variant-numeric:tabular-nums}
+#route-lengths button[aria-pressed=true]{border-color:#71c9bf;color:#bcfff4;background:#16424a}

@@ -14,8 +14,10 @@
   function solve(size,dots,given,paths,deadline){
     return root.WaltzInference.validate(size,paths.map(p=>p.points),dots,deadline,paths.map(p=>p.split),given);
   }
-  function search(size,dots,arrows,maxTeams,deadline,clueCount,flexible=false){
-    const {minSteps:minimum,maxSteps:limit}=root.WaltzInference;
+  function search(size,dots,arrows,maxTeams,deadline,clueCount,flexible=false,collect=false){
+    // A walk cannot use more edges than the floor contains. The legacy
+    // three-landing relation needs one split, but finished routes can be shorter.
+    const minimum=flexible||collect?1:3,limit=2*size*(size-1);
     const rules=createWaltzRules(size);
     const {lattice:L,deltas,splitFeet,splitBlock,splitSweep,sweepsLanding,blocked}=rules;
     // With no clue, the centre is an ordinary unknown. Include all its
@@ -97,6 +99,13 @@
       return {cells,moves,split,points:cells.map(c=>points[c]),visited};
     }
 
+    if(collect){
+      const paths=[];
+      for(let i=0;i<n*14&&Date.now()<deadline;i++){
+        const t=walk(i%n);if(t)paths.push(t);
+      }
+      return paths;
+    }
     // Each wrong single arrow has to be excluded at least once. Count the
     // paths that can exclude it, giving scarce evidence more weight.
     const counts=Array(n*4+1).fill(0),centerToken=n*4;
@@ -395,9 +404,6 @@
     return null;
   }
   function generate({size=5,dotCount=16,maxTeams=20,centerDir,clueCount=1}={}){
-    const limit=root.WaltzInference.maxSteps;
-    // A route can constrain at most ten landings plus six split feet.
-    if(maxTeams*(limit+2*Math.floor(limit/3))+(clueCount>0?1:0)<size*size)return null;
     const deadline=Date.now()+3600,center=root.WaltzInference.centerIndex(size);
     for(let trial=0;trial<160&&Date.now()<deadline;trial++){
       const dots=shuffle(Array.from({length:(size+1)**2},(_,i)=>i)).slice(0,dotCount);
@@ -467,7 +473,7 @@
   function fillCast(puzzle,count){
     const {size,dots,arrows,dancers}=puzzle;
     if(dancers.length===count)return true;
-    const rules=createWaltzRules(size),{minSteps,maxSteps}=root.WaltzInference;
+    const rules=createWaltzRules(size),{minSteps}=root.WaltzInference;
     const inside=([x,y])=>x>=0&&x<size&&y>=0&&y<size;
     const slot=([x,y])=>x+size*y;
     const used=new Set(dancers.map(t=>t.points.map(slot).join(',')));
@@ -475,7 +481,7 @@
       const start=rand(size*size),points=[[start%size,Math.floor(start/size)]],moves=[],split=[];
       const visited=new Set([start]);
       let board=new Set(dots);
-      const goal=minSteps+rand(maxSteps-minSteps+1);
+      const goal=minSteps+rand(size*size-minSteps);
       for(let step=1;step<=goal;step++){
         const from=points.at(-1);
         let found=false;
@@ -578,5 +584,5 @@
     }
     return randomBoards(Math.min(deadline,Date.now()+1600));
   }
-  root.WaltzShort={layouts,transform,varyStarts,varyDots,generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
+  root.WaltzShort={paths:(p,until)=>search(p.size,p.dots,p.arrows,p.dancers.length,until,0,true,true),layouts,transform,varyStarts,varyDots,generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
 })(globalThis);
