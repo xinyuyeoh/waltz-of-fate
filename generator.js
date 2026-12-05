@@ -51,7 +51,7 @@
     if(count<minSteps)return `第 ${id} 组目前 ${count} 步，每队至少走 ${minSteps} 步，还需 ${minSteps-count} 步。起点和双分点地不计步。`;
     return '';
   }
-  function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,clues,proof){
+  function validate(size,routes,dots,deadline=Date.now()+validationMs,observedSplits,clues,proof,certificate){
     if(!validSize(size))return {error:`盘面边长需为 ${minSize}–${maxSize} 格。`};
     const {deltas,blocked,lattice,splitBlock,splitFeet,splitSweep,sweepsLanding}=createWaltzRules(size);
     const inside=point=>Array.isArray(point)&&point.length===2&&
@@ -103,6 +103,16 @@
     for(const team of dancers){const start=slot(team.points[0]);if(known.has(start))observed.add(start);}
     if(observed.size!==size*size)return {error:`有 ${size*size-observed.size} 格没有舞步提供箭头约束。请调整路线。`,code:'coverage'};
 
+    if(certificate){
+      const input={size,dots,dancers:dancers.map(({triggers,...t})=>t),givens:[...known]};
+      const D=root.WaltzDifficulty;
+      const grade=certificate.grade??D.measure(input,{target:certificate.level,deadline});
+      if(grade.error)return {error:grade.error};
+      if(grade.level!==certificate.level)return {error:'实际推理为「'+D.summary(grade)+'」，不符合所选难度。'};
+      const arrows=D.certify(input,grade);
+      if(!arrows)return {error:'逐格碰撞复核未通过，无法确认唯一解。'};
+      return {arrows,dancers:input.dancers,grade};
+    }
     const boards=new Map([[0,initial]]);
     function state(x,y){
       const key=x+y*lattice;
@@ -370,9 +380,13 @@
       if(!difficulty)return finish(size,dots,answer,pairs,{checkProof});
       if(answer.error)return answer;
       if(!pairs)return openingError();
-      return root.WaltzDifficulty.attach({size,dots,...answer,givens:pairs,inference:true,starts:[],goal:[-1,-1],ruleVersion},difficulty);
+      return root.WaltzDifficulty.attach({size,dots,...answer,givens:pairs,inference:true,starts:[],goal:[-1,-1],ruleVersion},difficulty,answer.grade);
     };
     const solve=pairs=>validate(size,routes,dots,deadline,observedSplits,pairs);
+    if(exact&&difficulty&&size>=9){
+      const checked=validate(size,routes,dots,Date.now()+12000,observedSplits,exact,null,{level:difficulty});
+      return finishEdited(checked,exact);
+    }
     if(exact)return finishEdited(solve(exact),exact);
     let last;
     for(const dir of !clueCount?[undefined]:centerDir===undefined?turns:[centerDir]){
@@ -514,11 +528,11 @@
     }
     function verify(teams){
       if(new Set(teams.map(t=>JSON.stringify([t.points,t.split]))).size!==teams.length)return {};
-      const answer=validate(size,teams.map(t=>t.points),dots,Math.min(until,Date.now()+950),teams.map(t=>t.split),givens);
+      const answer=validate(size,teams.map(t=>t.points),dots,Math.min(until,Date.now()+950),teams.map(t=>t.split),givens,null,level&&size>=9?{level}:null);
       if(answer.error)return answer;
       if(level){
         const p={size,dots,...answer,givens,inference:true,starts:[],goal:[-1,-1],ruleVersion};
-        const grade=root.WaltzDifficulty.measure(p,{target:level,deadline:until});
+        const grade=answer.grade??root.WaltzDifficulty.measure(p,{target:level,deadline:until});
         return root.WaltzDifficulty.attach(p,level,grade);
       }
       return finish(size,dots,answer,givens,{reorder:true,checkProof:true});
@@ -669,10 +683,10 @@
     }
     return shorten(best,end,true);
   }
-  function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid,difficulty}={}){
+  function createRound({size=5,teamCount=10,centerDir,clueCount=1,avoid,difficulty,retry}={}){
     if(!validSize(size)||!validCount(size,clueCount)||!validCast(teamCount)||
         (clueCount>0&&centerDir!==undefined&&!turns.includes(centerDir)))return {error:'请检查盘面、公开箭头和舞队数量。'};
-    if(difficulty)return root.WaltzGraded.generate({size,teamCount,centerDir,clueCount,avoid,difficulty});
+    if(difficulty)return root.WaltzGraded.generate({size,teamCount,centerDir,clueCount,avoid,difficulty,retry});
     // Prefer fresh boards, joint openings, and deductions that can be
     // checked locally. Stop after a few successes to keep the editor responsive.
     let best=null,bestScore=-Infinity,successes=0;

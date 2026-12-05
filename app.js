@@ -453,12 +453,13 @@
   let extraRoutes=[];
   let routes,draftSplits,draftSize,draftDots,draftPuzzle,task;
   const difficulty=get('difficulty');
+  const searches=new Map();
   function describeLevel(){
     get('level-hint').textContent=({
       '':'保留原出题方式，不限制推理层数。选择分档后，程序会逐格核对推理难度。',
       intro:'每次只需假设一个格子的方向。可以合看多队舞步，也可以沿用已经确定的箭头。',
       easy:'全题最少需要 3 次双层推理，其余均为单层。双层指假设 A 后，还要在此条件下尝试 B。',
-      medium:'全题最少需要 4 次或更多双层推理，无三层。优先选择双层占待填格 10%–25% 的题。',
+      medium:'至少需要 4 次双层推理，无三层。10 组舞者可优先使用 5×5 至 10×10。大盘路线可能较长，请查看出题后的步数。',
       hard:'至少有一次必须在 A、B 两个假设下再尝试 C。最多三层，优先选择双层占 20%–35%、三层占 5%–10% 的题。'
     })[difficulty.value];
   }
@@ -669,6 +670,7 @@
   async function run(method,config){
     editor.inert=true;
     report.textContent=method==='createRound'?'正在比较不同路线的总步数，并核对难度和唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
+    if(config.retry)report.textContent='正在继续搜索，跳过已排除的编排，并给复杂推理更多核验时间。关闭窗口可取消。';
     report.scrollIntoView({block:'nearest'});
     try{
       task=runEngine(method,config);
@@ -680,12 +682,28 @@
   }
   generateRoutes.addEventListener('click',async()=>{
     if(task||!editor.reportValidity())return;
-    const result=await run('createRound',{size:draftSize,teamCount:Number(teamCount.value),
-      difficulty:difficulty.value,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber,avoid:draftDots});
+    const config={size:draftSize,teamCount:Number(teamCount.value),
+      difficulty:difficulty.value,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber};
+    const key=JSON.stringify(config);
+    const result=await run('createRound',{...config,avoid:draftDots,retry:searches.get(key)});
     if(!result)return;
+    searches.delete(key);
+    if(result.retry){
+      searches.set(key,result.retry);
+      if(searches.size>8)searches.delete(searches.keys().next().value);
+    }
     if(result.error){
       report.textContent=result.error;
-      if(difficulty.value)return;
+      if(difficulty.value){
+        if(result.retry){
+          const more=document.createElement('button');
+          more.type='button';more.className='quiet';
+          more.textContent='保持设置，继续搜索';
+          more.onclick=()=>generateRoutes.click();
+          report.append(document.createElement('br'),more);
+        }
+        return;
+      }
       if(result.alternative){
         const next=result.alternative,more=document.createElement('button');
         more.type='button';more.className='quiet';

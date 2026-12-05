@@ -465,7 +465,7 @@
       return {id:i+1,side:i%2,points,moves,split};
     });
     return {size,arrows,dots:layout.dots.map(i=>index(i,size+1)),dancers,
-      requiredCells:(layout.requiredCells??[]).map(i=>index(i,size))};
+      core:(layout.core??[]).map(i=>index(i,size)),requiredCells:(layout.requiredCells??[]).map(i=>index(i,size))};
   }
 
   // Additional teams dance new, independently legal routes on the same board.

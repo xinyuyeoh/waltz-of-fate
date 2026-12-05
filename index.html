@@ -5,35 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=travel1">
-  <link rel="stylesheet" href="proof.css?v=travel1">
-  <link rel="stylesheet" href="move-notes.css?v=travel1">
-  <link rel="stylesheet" href="scratch.css?v=travel1">
+  <link rel="stylesheet" href="style.css?v=medium2">
+  <link rel="stylesheet" href="proof.css?v=medium2">
+  <link rel="stylesheet" href="move-notes.css?v=medium2">
+  <link rel="stylesheet" href="scratch.css?v=medium2">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=travel1"></script>
-  <script defer src="short-routes.js?v=travel1"></script>
-  <script defer src="wide-routes.js?v=travel1"></script>
-  <script defer src="propagation.js?v=travel1"></script>
-  <script defer src="generator.js?v=travel1"></script>
-  <script defer src="difficulty.js?v=travel1"></script>
-  <script defer src="level-layouts.js?v=travel1"></script>
-  <script defer src="graded.js?v=travel1"></script>
+  <script defer src="early.js?v=medium2"></script>
+  <script defer src="short-routes.js?v=medium2"></script>
+  <script defer src="wide-routes.js?v=medium2"></script>
+  <script defer src="propagation.js?v=medium2"></script>
+  <script defer src="generator.js?v=medium2"></script>
+  <script defer src="difficulty.js?v=medium2"></script>
+  <script defer src="level-layouts.js?v=medium2"></script>
+  <script defer src="graded.js?v=medium2"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=travel1"></script>
+  <script defer src="stage.js?v=medium2"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="scratch-lasers.js?v=travel1"></script>
-  <script defer src="scratch.js?v=travel1"></script>
-  <script defer src="drawing.js?v=travel1"></script>
-  <script defer src="route-zip.js?v=travel1"></script>
-  <script defer src="route-export.js?v=travel1"></script>
-  <script defer src="proof-engine.js?v=travel1"></script>
-  <script defer src="move-notes.js?v=travel1"></script>
-  <script defer src="proof-view.js?v=travel1"></script>
-  <script defer src="app.js?v=travel1"></script>
+  <script defer src="scratch-lasers.js?v=medium2"></script>
+  <script defer src="scratch.js?v=medium2"></script>
+  <script defer src="drawing.js?v=medium2"></script>
+  <script defer src="route-zip.js?v=medium2"></script>
+  <script defer src="route-export.js?v=medium2"></script>
+  <script defer src="proof-engine.js?v=medium2"></script>
+  <script defer src="move-notes.js?v=medium2"></script>
+  <script defer src="proof-view.js?v=medium2"></script>
+  <script defer src="app.js?v=medium2"></script>
 </head>
 <body>
   <header class="masthead">
@@ -155,7 +155,7 @@
     <h2 id="settings-title">出题设置</h2>
     <p id="current-puzzle" class="setting-hint"></p>
     <form id="generate-puzzle" class="generate-form">
-      <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">建议每边 5–8 格。更大的盘面可能需要公开更多箭头才能得到唯一解。</span>
+      <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">盘面越大，路线通常越长。程序会保留你指定的盘面和公开数量。</span>
       <label for="team-count">舞队数量</label>
       <select id="team-count"><option value="10">10 组</option><option value="12">12 组</option></select>
       <span class="setting-hint">步数由题目决定。自动出题优先减少总步数，同样长时优先缩短最长的一队。结果为本次搜索找到的最短方案，不保证全局最短。</span>

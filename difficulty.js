@@ -158,14 +158,16 @@
     }
     // Monotonicity: fixing a proven cell cannot invalidate another proof.
     // Exhaust level one for free. Breadth first search over the resulting
-    // boards proves the minimum number of independent level-two breakthroughs.
+    // boards proves the exact minimum up to three breakthroughs. Beyond
+    // that threshold a complete two-layer proof already certifies medium.
     function second(){
       let queue=[closure(initial)];
       const seen=new Set();
-      while(queue.length){
+      for(let depth=0;queue.length&&depth<=3;depth++){
         const next=[];
         for(const item of queue){
           if(!item.board.includes(-1))return item.steps;
+          if(depth===3)continue;
           const key=item.board.join('');
           if(seen.has(key))continue;
           seen.add(key);
@@ -198,13 +200,47 @@
       let path=greedy(2);
       if(!path&&target&&target!=='hard')return {error:'双层以内未能推完全盘。'};
       if(path&&target==='hard')return {error:'无需三层假设。'};
-      if(path&&path.filter(s=>s.depth===2).length>1)path=second();
+      if(path&&path.filter(s=>s.depth===2).length>1)path=second()??path;
       if(!path)path=greedy(3);
       if(!path)return {error:'按逐格排除规则，三层以内未能推完全盘。'};
       const counts=[0,0,0,0];for(const s of path)counts[s.depth]++;
       const level=counts[3]?'hard':counts[2]>=4?'medium':counts[2]===3?'easy':counts[2]?'gap':'intro';
       return {level,counts,path};
     }catch(e){if(e===stop)return {error:'本次未能在搜索限额内确认难度。'};throw e;}
+  }
+  // Independent proof checker for larger boards. It knows no planted arrows
+  // and does not reuse the deduction engine's collision tables. Every rejected
+  // value must fail a real replay, or exhaust all four directions of another
+  // unknown. Local deductions are discarded when their assumption is closed.
+  function certify(input,grade){
+    const {size,dots,dancers,givens}=input,rules=createWaltzRules(size);
+    const board=Array(size*size).fill(-1),valid=d=>dirs.includes(d);
+    for(const [c,d] of givens)board[c]=d;
+    function contradiction(t,a){
+      if(t.chain)return t.chain.every(s=>prove(s,a))&&contradiction(t.end,a);
+      if(t.branches){
+        if(a[t.cell]!==-1||t.branches.length!==4)return false;
+        return dirs.every(d=>{const b=a.slice();b[t.cell]=d;return contradiction(t.branches[d],b);});
+      }
+      const team=dancers[t.team-1];
+      if(!team||team.id!==t.team)return false;
+      const hit=rules.submissionTrace({dots,arrows:a},team).failure;
+      return hit?.step===t.step&&['blocked','sweep'].includes(hit.type);
+    }
+    function prove(s,a){
+      if(a[s.cell]!==-1||!valid(s.dir)||s.rejected.length!==3)return false;
+      const used=new Set([s.dir]);
+      for(const r of s.rejected){
+        if(!valid(r.dir)||used.has(r.dir))return false;
+        const b=a.slice();b[s.cell]=r.dir;
+        if(!contradiction(r.tree,b))return false;
+        used.add(r.dir);
+      }
+      a[s.cell]=s.dir;return true;
+    }
+    if(!grade.path.every(s=>prove(s,board))||board.includes(-1))return null;
+    if(dancers.some(t=>rules.submissionTrace({dots,arrows:board},t).failure))return null;
+    return board;
   }
   function summary(grade){
     const {counts:c,level}=grade;
@@ -227,5 +263,5 @@
     puzzle.early={...start,cells:[first.cell],joint:[]};
     return {puzzle};
   }
-  root.WaltzDifficulty={names,measure,engine,summary,attach,evidence};
+  root.WaltzDifficulty={names,measure,engine,summary,attach,evidence,certify};
 })(globalThis);
