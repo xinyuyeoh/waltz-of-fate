@@ -44,10 +44,10 @@
   function open(puzzle,runEngine,{sheet,seat,editable,drawing}){
     const saved=positions.get(sheet)??{index:0,expanded:false,tab:'logic'};
     const {size,dots,dancers}=puzzle,givens=WaltzInference.givens(puzzle);
-    const input={size,dots,dancers,givens,pair:puzzle.early?.pair??[],steps:puzzle.early?.steps};
+    const input={size,dots,dancers:dancers.map(WaltzInference.observed),givens,pair:puzzle.early?.pair??[],steps:puzzle.early?.steps};
     const cell=i=>point([i%size,Math.floor(i/size)]);
     const values=list=>list.map(([i,d])=>cell(i)+' '+glyph[d]).join('、');
-    const team=id=>dancers.find(t=>t.id===id);
+    const team=id=>input.dancers.find(t=>t.id===id);
     const at=s=>pad(s.team)+' 号第 '+s.step+' 步';
     const modal=get('proof-dialog'),logic=get('proof-logic'),moves=get('proof-replay');
     modal.querySelector('.pv-key span').hidden=!givens.length;

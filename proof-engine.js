@@ -159,7 +159,7 @@
     const early=root.WaltzEarly.analyze(size,dots,dancers,givens);
     if(early.joint.length)return {...early,steps:2};
     let single=null;
-    for(let steps=2;steps<=5;steps++){
+    for(let steps=2;steps<=6;steps++){
       const match=findGroup(tablesFor(input,given,steps),steps);
       if(match?.joint.length)return match;
       if(match&&!single)single=match;
@@ -332,6 +332,7 @@
     return null;
   }
   function explain(input){
+    input=WaltzInference.observations(input);
     const {size,dots,dancers,assumptions}=input;
     const given=new Map(publicPairs(input));
     const solve=known=>{
@@ -369,7 +370,7 @@
     }
     let start=requested>2?{accepted:[]}:twoSteps(input,given);
     if(requested>2||(!requested&&!start.accepted.length)){
-      for(let steps=requested||3;steps<=5;steps++){
+      for(let steps=requested||3;steps<=6;steps++){
         queue=localSteps(input,given,pair,steps);
         if(queue.length){start=queue.shift();break;}
         if(requested)break;
@@ -384,7 +385,7 @@
       let step=queue.shift()??direct(input,known);
       if(!step&&localBudget>0){
         localBudget--;
-        for(let steps=2;steps<=5;steps++){
+        for(let steps=2;steps<=6;steps++){
           const tables=tablesFor(input,known,steps);
           const single=tables.find(t=>forced(t.masks).length);
           const match=single?{pair:[single.id]}:findGroup(tables,steps,100000);

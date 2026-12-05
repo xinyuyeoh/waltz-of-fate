@@ -20,6 +20,7 @@
     return {pair:[...new Set(hits.map(h=>h.team))].sort((a,b)=>a-b),steps:Math.max(...hits.map(h=>h.step))};
   }
   function engine({size,dots,dancers,givens},deadline=Infinity){
+    dancers=dancers.map(root.WaltzInference.observed);
     const rules=createWaltzRules(size),n=size*size,L=size+1,slot=([x,y])=>x+size*y;
     const states=Array.from({length:L*L},(_,s)=>{
       const x=s%L,y=Math.floor(s/L);
@@ -137,7 +138,7 @@
       const {out=[]}=scan(known,depth);
       return out.sort((a,b)=>{
         const x=evidence(a),y=evidence(b);
-        return Number(x.steps>5)-Number(y.steps>5)||Number(x.pair.length<2)-Number(y.pair.length<2)||x.steps-y.steps;
+        return Number(x.pair.length<2)-Number(y.pair.length<2)||x.steps-y.steps;
       });
     }
     return {initial,deductions};
@@ -230,9 +231,10 @@
         if(a[t.cell]!==-1||t.branches.length!==4)return false;
         return dirs.every(d=>{const b=a.slice();b[t.cell]=d;return contradiction(t.branches[d],b);});
       }
+      if(t.step>root.WaltzInference.proofSteps)return false;
       const team=dancers[t.team-1];
       if(!team||team.id!==t.team)return false;
-      const hit=rules.submissionTrace({dots,arrows:a},team).failure;
+      const hit=rules.submissionTrace({dots,arrows:a},root.WaltzInference.observed(team)).failure;
       return hit?.step===t.step&&['blocked','sweep'].includes(hit.type);
     }
     function prove(s,a){
@@ -266,7 +268,7 @@
     const first=grade.path[0];
     if(!first)return {error:'分档题至少需要一个待填格。'};
     const start=evidence(first);
-    if(start.steps>5)return {error:'这道题缺少前五步内的推理入口。'};
+    if(start.steps>6)return {error:'这道题缺少前六步内的推理入口。'};
     puzzle.grade=grade;
     puzzle.early={...start,cells:[first.cell],joint:[]};
     return {puzzle};
