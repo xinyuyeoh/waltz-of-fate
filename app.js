@@ -1,16 +1,25 @@
 (function(){
   const inference=globalThis.WaltzInference;
   const storageKey='waltz-inference-v1';
-  let puzzle,previousPuzzleRejected=false;
+  let puzzle,previousPuzzleRejected=false,extendedSaved=false;
   try{
     const saved=JSON.parse(localStorage.getItem(storageKey));
     if(saved?.ruleVersion>=3&&saved.ruleVersion<=inference.ruleVersion&&saved.dancers){
       const size=saved.size??10;
-      const {puzzle:checked}=inference.build({size,routes:saved.dancers.map(t=>t.points),
-        initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
-        difficulty:saved.grade?.level,givens:inference.givens(saved)});
-      if(!checked)previousPuzzleRejected=true;
-      else puzzle=checked;
+      const short=saved.dancers.some(t=>t.points.length-1<inference.minSteps);
+      // Keep old saves intact. Only use an extended version if its complete
+      // routes still prove the same answer at the selected difficulty.
+      for(let attempt=0;attempt<(short?4:1);attempt++){
+        const candidate={...saved};
+        if(short&&!WaltzShort.extend(candidate,attempt))break;
+        const {puzzle:checked}=inference.build({size,routes:candidate.dancers.map(t=>t.points),
+          initialDots:saved.dots,observedSplits:candidate.dancers.map(t=>t.split),
+          difficulty:saved.grade?.level,givens:inference.givens(saved)});
+        if(checked&&(!short||checked.arrows.every((d,i)=>saved.arrows[i]===d))){
+          puzzle=checked;extendedSaved=short;break;
+        }
+      }
+      previousPuzzleRejected=!puzzle;
     }
   }catch{}
   puzzle??=inference.defaultPuzzle();
@@ -482,8 +491,8 @@
       `${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 计入公开数量${draftSize%2?'。':'，取中央四格的左上格。'}`;
     const steps=routes.map(path=>Math.max(0,path.length-1));
     const stats=inference.travel(routes.map(points=>({points})));
-    const missing=steps.filter(n=>!n).length;
-    get('draft-summary').textContent=`路线草稿 · ${routes.length} 组 · ${draftDots?draftDots.length+' 个初始红点':'红点待生成'} · ${missing?missing+' 组待编排':rangeLabel(stats)}`;
+    const missing=steps.filter(n=>n<inference.minSteps).length;
+    get('draft-summary').textContent=`路线草稿 · ${routes.length} 组 · ${draftDots?draftDots.length+' 个初始红点':'红点待生成'} · ${missing?missing+' 组不足 5 步':rangeLabel(stats)}`;
     get('route-lengths').replaceChildren(...steps.map((n,i)=>{
       const b=document.createElement('button');
       b.type='button';b.className='quiet';b.textContent=idLabel(i+1)+' 号 · '+(n?n+' 步':'待编排');
@@ -569,7 +578,7 @@
       return button;
     }));
     const steps=Math.max(0,path.length-1),remaining=inference.minSteps-steps;
-    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · 已走 ${steps} 步${remaining>0?'，至少还需 '+remaining+' 步':''}。步数不限，起点和双分点地不计步。手动编排最多直接折返一次，同一格、同一条边最多经过两次。`;
+    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · 已走 ${steps} 步${remaining>0?'，至少还需 '+remaining+' 步':''}。每队至少 5 步，没有固定上限。起点、双分点地和收腿不另计步。手动编排最多直接折返一次，同一格、同一条边最多经过两次。`;
     const splitCount=Math.max(0,Math.floor((path.length-1)/3));
     get('route-split-settings').hidden=!splitCount;
     routeSplits.replaceChildren(...Array.from({length:splitCount},(_,index)=>{
@@ -1089,6 +1098,7 @@
   get('cue').textContent=openingCue();
   showTiming();
   controls();
-  if(previousPuzzleRejected)get('message').textContent='上次保存的题目未通过新版校验，本次使用默认题。';
+  if(previousPuzzleRejected)get('message').textContent='上次保存的题目未通过每队至少 5 步等新版校验，本次使用默认题。原存档未改动。';
+  if(extendedSaved)get('message').textContent='旧题中不足 5 步的路线已补齐并重新验证，答案不变。可在出题设置中查看并保存。';
   window.requestAnimationFrame(render);
 })();

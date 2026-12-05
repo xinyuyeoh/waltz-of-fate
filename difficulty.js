@@ -7,6 +7,14 @@
   const stop={};
   const code=(c,d)=>4*c+d;
   const leaves=t=>t.chain?[...t.chain.flatMap(s=>s.rejected.flatMap(r=>leaves(r.tree))),...leaves(t.end)]:t.branches?t.branches.flatMap(leaves):[t];
+  // Replaying a collision requires the entire prefix of that team's dance.
+  // Later steps still belong to the performance and must be legal.
+  function lastUsed(grade){
+    const last=new Map();
+    for(const step of grade.path)for(const r of step.rejected)for(const hit of leaves(r.tree))
+      last.set(hit.team,Math.max(last.get(hit.team)??0,hit.step));
+    return last;
+  }
   function evidence(s){
     const hits=s.rejected.flatMap(r=>leaves(r.tree));
     return {pair:[...new Set(hits.map(h=>h.team))].sort((a,b)=>a-b),steps:Math.max(...hits.map(h=>h.step))};
@@ -263,5 +271,5 @@
     puzzle.early={...start,cells:[first.cell],joint:[]};
     return {puzzle};
   }
-  root.WaltzDifficulty={names,measure,engine,summary,attach,evidence,certify};
+  root.WaltzDifficulty={names,measure,engine,summary,attach,evidence,lastUsed,certify};
 })(globalThis);

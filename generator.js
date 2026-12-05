@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=40,minSteps=1,ruleVersion=16;
+  const maxTeams=40,minSteps=5,ruleVersion=17;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const maxClues=size=>size*size-1;
@@ -542,21 +542,15 @@
     // individually. A different proof can use fewer observations.
     function reduceGraded(){
       if(!level)return;
-      const used=best.dancers.map(()=>1);
-      function read(tree){
-        if(tree.chain){tree.chain.forEach(readStep);read(tree.end);}
-        else if(tree.branches)tree.branches.forEach(read);
-        else used[tree.team-1]=Math.max(used[tree.team-1],tree.step);
-      }
-      function readStep(s){for(const r of s.rejected)read(r.tree);}
-      best.grade.path.forEach(readStep);
+      const last=root.WaltzDifficulty.lastUsed(best.grade);
+      const used=best.dancers.map(t=>Math.max(minSteps,last.get(t.id)??0));
       if(used.some((n,i)=>n<best.dancers[i].moves.length)){
         const result=verify(best.dancers.map((t,i)=>prefix(t,used[i])));
         if(result.puzzle)best=result.puzzle;
       }
       const hits=best.dancers.map(evidence);
       for(let i=0;i<hits.length&&Date.now()<until;i++){
-        let lo=1;
+        let lo=minSteps;
         for(const [token,k] of hits[i])if(!hits.some((m,j)=>j!==i&&m.has(token)))lo=Math.max(lo,k);
         const t=best.dancers[i];
         let hi=t.moves.length;
@@ -584,7 +578,7 @@
         const score=cost(v);
         if(compare(score,rank(best))<0)queue.push({v,score});
       }
-      add(teams.map(()=>1));
+      add(teams.map(()=>minSteps));
       // Visit short prefixes first. A second valid board supplies another
       // necessary constraint, namely a step where that board would collide.
       while(queue.length&&Date.now()<deadline&&seen.size<18000){
@@ -629,7 +623,7 @@
         for(const alt of pool){
           if(Date.now()>=until)break;
           const row=hits(alt);
-          let k=1;
+          let k=minSteps;
           for(const token of need){k=Math.max(k,row.get(token)??Infinity);if(k>=t.moves.length)break;}
           if(k<t.moves.length)options.push({alt,k});
         }
@@ -646,19 +640,19 @@
       for(const i of order)for(const j of order){
         if(i===j||Date.now()>=until)continue;
         const a=teams[i],b=teams[j],limit=a.moves.length+b.moves.length;
-        if(b.moves.length<2)continue;
+        if(b.moves.length<=minSteps)continue;
         const need=new Set([...hits(a).keys(),...hits(b).keys()]);
         for(const t of teams)if(t!==a&&t!==b)for(const token of hits(t).keys())need.delete(token);
         for(const alt of pool){
           if(Date.now()>=until)break;
           const row=hits(alt);
-          let k=1;
+          let k=minSteps;
           // Try each shorter ending of b and compute the first step of
           // the replacement that supplies all remaining observations.
-          for(let h=b.moves.length-1;h>=1;h--){
+          for(let h=b.moves.length-1;h>=minSteps;h--){
             for(const token of need)if((hits(b).get(token)??Infinity)>h)
               k=Math.max(k,row.get(token)??Infinity);
-            if(k>=limit-1)break;
+            if(k>=limit-minSteps)break;
             if(k+h<limit)swaps.push({i,j,alt,k,h,saved:limit-k-h});
           }
         }

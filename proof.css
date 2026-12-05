@@ -87,3 +87,7 @@
 .pv-branch>.pv-branch{border-color:#bb975b;background:#192c40}
 .pv-branch>summary{cursor:pointer;color:#ffda94;padding:5px 0}
 @media(max-width:720px){.pv-branch{padding:4px 6px}}
+
+#proof-usage{font-size:.88rem;line-height:1.6;color:#c9daeb}
+#proof-usage summary{cursor:pointer;color:#ffda94}
+#proof-usage ul{list-style:none;padding:0;margin:6px 0;font-variant-numeric:tabular-nums}

@@ -42,7 +42,7 @@
   }
   function generate(config){
     const {size,teamCount,centerDir,clueCount,avoid,difficulty:level}=config;
-    const D=root.WaltzDifficulty,S=root.WaltzShort,c=root.WaltzInference.centerIndex(size);
+    const {minSteps}=root.WaltzInference,D=root.WaltzDifficulty,S=root.WaltzShort,c=root.WaltzInference.centerIndex(size);
     const retry=config.retry,deadline=Date.now()+(retry?24000:9000);
     const seen=new Set(retry?.seen||[]),tested=new Set();
     const lighter=new Set(retry?.lighter||[]),adjusted=new Set();
@@ -65,7 +65,7 @@
       const teams=p.dancers.slice();
       const end=Math.min(deadline,Date.now()+550);
       for(const i of shuffle(teams.map((_,i)=>i))){
-        const t=teams[i];let lo=1,hi=t.moves.length;
+        const t=teams[i];let lo=minSteps,hi=t.moves.length;
         while(lo<hi&&Date.now()<end){
           const m=(lo+hi)>>1,trial=teams.slice();
           trial[i]={...t,points:t.points.slice(0,m+1),moves:t.moves.slice(0,m),split:t.split.slice(0,Math.floor(m/3))};
@@ -84,14 +84,15 @@
     function attempt(p,adapt=false){
       if(Date.now()>=deadline)return best||true;
       if(clueCount&&centerDir!==undefined&&p.arrows[c]!==centerDir)return;
+      if(!S.extend(p))return;
       // With spare teams a short distinct prefix preserves every deduction
       // of the original cast. Also try fresh choreography on later passes.
       if(p.core?.length&&!adapt&&p.dancers.length<teamCount){
         const used=new Set(p.dancers.map(t=>String(t.points)));
         for(const t of shuffle(p.dancers.slice())){
           if(p.dancers.length===teamCount)break;
-          const k=Math.min(3,t.moves.length-1),points=t.points.slice(0,k+1);
-          if(k<1||used.has(String(points)))continue;
+          const k=minSteps,points=t.points.slice(0,k+1);
+          if(t.moves.length<=k||used.has(String(points)))continue;
           used.add(String(points));
           const i=p.dancers.length;
           p.dancers.push({id:i+1,side:i%2,points,moves:t.moves.slice(0,k),split:t.split.slice(0,Math.floor(k/3))});

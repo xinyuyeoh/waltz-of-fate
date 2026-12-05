@@ -283,6 +283,16 @@
       rows=[];list.replaceChildren();select.replaceChildren();
       const graded=!!puzzle.grade,counts=[0,0,0,0];
       const info=get('proof-grade');
+      const usage=get('proof-usage');
+      usage.hidden=!graded;usage.open=false;
+      if(graded){
+        const last=WaltzDifficulty.lastUsed(data);
+        usage.querySelector('ul').replaceChildren(...dancers.map(t=>{
+          const k=last.get(t.id)??0,n=t.moves.length;
+          const note=!k?'本次未引用':k===n?'用到第 '+n+' 步':'用到第 '+k+' 步，后 '+(n-k)+' 步未引用';
+          return el('li','',pad(t.id)+' 号 · 共 '+n+' 步 · '+note);
+        }));
+      }
       info.hidden=!graded;
       info.textContent=graded?WaltzDifficulty.summary(data)+'。层数按同时假设的格子数计算。分支内暂定的箭头仅在该分支有效。':'';
       const steps=graded?data.path.map(s=>({...s,accepted:[[s.cell,s.dir]]})):data.start.accepted.length?[data.start,...data.path]:data.path;
@@ -361,7 +371,7 @@
       }
     }
     get('proof-map').getContext('2d').clearRect(0,0,760,760);
-    get('proof-grade').hidden=true;get('proof-tally').textContent='';list.replaceChildren();
+    get('proof-usage').hidden=true;get('proof-grade').hidden=true;get('proof-tally').textContent='';list.replaceChildren();
     WaltzMoveNotes.mount(moves,puzzle);
     const replayTeam=moves.querySelector('.mn-team');
     if(saved.team){

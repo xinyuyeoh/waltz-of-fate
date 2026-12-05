@@ -15,9 +15,7 @@
     return root.WaltzInference.validate(size,paths.map(p=>p.points),dots,deadline,paths.map(p=>p.split),given);
   }
   function search(size,dots,arrows,maxTeams,deadline,clueCount,flexible=false,collect=false){
-    // A walk cannot use more edges than the floor contains. The legacy
-    // three-landing relation needs one split, but finished routes can be shorter.
-    const minimum=flexible||collect?1:3,limit=2*size*(size-1);
+    const minimum=root.WaltzInference.minSteps,limit=2*size*(size-1);
     const rules=createWaltzRules(size);
     const {lattice:L,deltas,splitFeet,splitBlock,splitSweep,sweepsLanding,blocked}=rules;
     // With no clue, the centre is an ordinary unknown. Include all its
@@ -468,6 +466,43 @@
       core:(layout.core??[]).map(i=>index(i,size)),requiredCells:(layout.requiredCells??[]).map(i=>index(i,size))};
   }
 
+  // Complete short source choreographies with legal travelling steps.
+  // Try a different ending if the third-step split or a later crossing fails.
+  // The caller must re-grade the complete observations after extension.
+  function extend(puzzle,rotation){
+    // Reopening the same saved round must reproduce its extended steps.
+    const order=()=>rotation===undefined?shuffle(dirs.slice()):dirs.map(d=>(d+rotation)%4);
+    const {size,dancers}=puzzle,{minSteps,pacingError}=root.WaltzInference;
+    const rules=createWaltzRules(size),used=new Set(dancers.filter(t=>t.moves.length>=minSteps).map(t=>String(t.points)));
+    function grow(t){
+      if(t.moves.length>=minSteps)return used.has(String(t.points))?null:t;
+      const from=t.points.at(-1);
+      for(const d of order()){
+        const to=from.map((v,i)=>v+rules.deltas[d][i]);
+        if(to.some(v=>v<0||v>=size))continue;
+        const edge=(a,b)=>[String(a),String(b)].sort().join('/');
+        if(t.points.some((p,i)=>i&&edge(t.points[i-1],p)===edge(from,to)))continue;
+        const points=[...t.points,to],moves=[...t.moves,d];
+        if(pacingError(points))continue;
+        for(const axis of moves.length%3?[null]:order()){
+          const next={...t,points,moves,split:axis===null?t.split:[...t.split,axis]};
+          if(rules.submissionTrace(puzzle,next).failure)continue;
+          const complete=grow(next);
+          if(complete)return complete;
+        }
+      }
+      return null;
+    }
+    const result=[];
+    for(const t of dancers){
+      const next=t.moves.length>=minSteps?t:grow(t);
+      if(!next)return false;
+      used.add(String(next.points));result.push(next);
+    }
+    puzzle.dancers=result;
+    return true;
+  }
+
   // Additional teams dance new, independently legal routes on the same board.
   // No edge can be traversed twice. Returning from a split is not a travel step.
   function fillCast(puzzle,count){
@@ -584,5 +619,5 @@
     }
     return randomBoards(Math.min(deadline,Date.now()+1600));
   }
-  root.WaltzShort={paths:(p,until)=>search(p.size,p.dots,p.arrows,p.dancers.length,until,0,true,true),layouts,transform,varyStarts,varyDots,generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
+  root.WaltzShort={extend,paths:(p,until)=>search(p.size,p.dots,p.arrows,p.dancers.length,until,0,true,true),layouts,transform,varyStarts,varyDots,generate,sample,candidates,fillCast,denseOpening,defaultPuzzle:()=>sample(5,16)};
 })(globalThis);

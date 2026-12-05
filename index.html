@@ -5,35 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=medium2">
-  <link rel="stylesheet" href="proof.css?v=medium2">
-  <link rel="stylesheet" href="move-notes.css?v=medium2">
-  <link rel="stylesheet" href="scratch.css?v=medium2">
+  <link rel="stylesheet" href="style.css?v=five17">
+  <link rel="stylesheet" href="proof.css?v=five17">
+  <link rel="stylesheet" href="move-notes.css?v=five17">
+  <link rel="stylesheet" href="scratch.css?v=five17">
   <script defer src="rules.js"></script>
-  <script defer src="early.js?v=medium2"></script>
-  <script defer src="short-routes.js?v=medium2"></script>
-  <script defer src="wide-routes.js?v=medium2"></script>
-  <script defer src="propagation.js?v=medium2"></script>
-  <script defer src="generator.js?v=medium2"></script>
-  <script defer src="difficulty.js?v=medium2"></script>
-  <script defer src="level-layouts.js?v=medium2"></script>
-  <script defer src="graded.js?v=medium2"></script>
+  <script defer src="early.js?v=five17"></script>
+  <script defer src="short-routes.js?v=five17"></script>
+  <script defer src="wide-routes.js?v=five17"></script>
+  <script defer src="propagation.js?v=five17"></script>
+  <script defer src="generator.js?v=five17"></script>
+  <script defer src="difficulty.js?v=five17"></script>
+  <script defer src="level-layouts.js?v=five17"></script>
+  <script defer src="graded.js?v=five17"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=medium2"></script>
+  <script defer src="stage.js?v=five17"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
   <script defer src="music.js"></script>
-  <script defer src="scratch-lasers.js?v=medium2"></script>
-  <script defer src="scratch.js?v=medium2"></script>
-  <script defer src="drawing.js?v=medium2"></script>
-  <script defer src="route-zip.js?v=medium2"></script>
-  <script defer src="route-export.js?v=medium2"></script>
-  <script defer src="proof-engine.js?v=medium2"></script>
-  <script defer src="move-notes.js?v=medium2"></script>
-  <script defer src="proof-view.js?v=medium2"></script>
-  <script defer src="app.js?v=medium2"></script>
+  <script defer src="scratch-lasers.js?v=five17"></script>
+  <script defer src="scratch.js?v=five17"></script>
+  <script defer src="drawing.js?v=five17"></script>
+  <script defer src="route-zip.js?v=five17"></script>
+  <script defer src="route-export.js?v=five17"></script>
+  <script defer src="proof-engine.js?v=five17"></script>
+  <script defer src="move-notes.js?v=five17"></script>
+  <script defer src="proof-view.js?v=five17"></script>
+  <script defer src="app.js?v=five17"></script>
 </head>
 <body>
   <header class="masthead">
@@ -158,7 +158,7 @@
       <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">盘面越大，路线通常越长。程序会保留你指定的盘面和公开数量。</span>
       <label for="team-count">舞队数量</label>
       <select id="team-count"><option value="10">10 组</option><option value="12">12 组</option></select>
-      <span class="setting-hint">步数由题目决定。自动出题优先减少总步数，同样长时优先缩短最长的一队。结果为本次搜索找到的最短方案，不保证全局最短。</span>
+      <span class="setting-hint">每队至少 5 步，无固定上限。部分舞步可以只用于表演，所有舞步都须符合激光规则。程序优先减少总步数，总步数相同时优先缩短最长的一队。</span>
       <label for="difficulty">推理难度</label>
       <select id="difficulty" aria-describedby="level-hint">
         <option value="">不限（原出题模式）</option>
@@ -189,7 +189,7 @@
           <button type="button" class="quiet" id="route-clear">清空本队</button>
           <button type="button" class="quiet" id="export-draft" aria-haspopup="dialog">导出草稿路径图</button>
         </div>
-        <p id="route-hint" class="setting-hint">按顺序点击格子，每队至少移动一次。</p>
+        <p id="route-hint" class="setting-hint">按顺序点击格子，每队至少走 5 步。</p>
         <div id="route-grid" class="route-grid"></div>
         <details id="route-split-settings" hidden>
           <summary>双分点地方向</summary>
@@ -217,6 +217,11 @@
         <canvas id="proof-map" width="760" height="760"></canvas>
         <div class="pv-key"><span>金色为已知箭头</span><span>绿色为本步推得</span></div>
         <p id="proof-grade" class="pv-grade" hidden></p>
+        <details id="proof-usage" hidden>
+          <summary>这次推理用到了哪些舞步</summary>
+          <p>按本次推理最后引用的步数统计。之后的舞步仍照常表演、触发箭头并接受激光校验。其他解法可能用到不同的舞步。</p>
+          <ul></ul>
+        </details>
         <p id="proof-tally" aria-live="polite"></p>
         <div id="proof-navigation" hidden>
           <label>跳到第几步<select id="proof-index"></select></label>
@@ -304,7 +309,7 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
     <h2 id="rule-title">玩法说明</h2>
     <ol>
-      <li>10 组或 12 组舞者错峰登场，每组只跳一遍，步数随题目变化。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和本题公开的箭头，舞步结束后脚印保留。</li>
+      <li>10 组或 12 组舞者错峰登场，每组只跳一遍，至少走 5 步。推理时可以只用其中一部分舞步。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和本题公开的箭头，舞步结束后脚印保留。</li>
       <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
       <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
       <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>
