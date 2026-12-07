@@ -498,8 +498,9 @@
     const change=p.dots.length-d.start;
     const result=d.complete?'保持当前编排、箭头和推理要求时，已无法单独再加一个红点。':
       `还有 ${d.unknown} 个位置未能完成推理校验，暂不能确认是否还可加点。`;
-    const summary=change?`红点从 ${d.start} 个增至 ${p.dots.length} 个（净增 ${change}）。`:`保留原有 ${d.start} 个红点。`;
-    return "\n"+summary+`共搜索和复核 ${d.rounds} 轮。剩余 ${total} 个空位中，${d.blocked} 个会妨碍舞步或进出场，${d.difficulty} 个不符合推理要求。${result}\n`;
+    const summary=change?`从 ${d.start} 个增至 ${p.dots.length} 个（净增 ${change}）。`:'';
+    const slots=(p.size+1)**2;
+    return `\n红点占 ${p.dots.length} / ${slots} 个位置（${Math.round(100*p.dots.length/slots)}%）。${summary}共搜索和复核 ${d.rounds} 轮。剩余 ${total} 个空位中，${d.blocked} 个会妨碍舞步或进出场，${d.difficulty} 个不符合推理要求。${result}其他编排仍可能容纳更多红点。\n`;
   }
   function clueReport(p){
     const cells=p.givens.map(([i])=>i);

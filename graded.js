@@ -135,11 +135,11 @@
     const counts=p.grade?.counts;
     const evidence=p.grade?.path.reduce((sum,step)=>sum+root.WaltzDifficulty.evidence(step).steps,0)??Infinity;
     const e=s.early;
-    // First seek multiple independent starting cells. Within that group
-    // reward additional openings, shared evidence and further deductions.
+    // First seek multiple independent starting cells. Then prefer
+    // more dots, using proof quality to break ties on equally dense boards.
     const follow=plan.unlocked(cells);
-    return [-Math.min(2,e.direct.length),counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,
-      counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-p.dots.length,-e.joint,-follow,-e.path.length,-e.one,e.teams.length,
+    return [-Math.min(2,e.direct.length),-p.dots.length,counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,
+      counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-e.joint,-follow,-e.path.length,-e.one,e.teams.length,
       plan.readilyRecovered(cells),-s.opening,s.cost,evidence,S.spread(p).score];
   }
   function optimize(p,pinned,deadline){
@@ -201,6 +201,8 @@
       p=next;
       if(!grew)break;
     }
+    I.progress?.(`正在尝试重新编舞，为第 ${p.dots.length+1} 个红点腾出位置。`);
+    p=root.WaltzDots.expand(p,Date.now()+1600);
     const full=leadWithEvidence(improve(p,Date.now()+1200));
     return root.WaltzDots.finish({...full,density:p.density});
   }
@@ -219,22 +221,28 @@
       if(clueCount&&centerDir!==undefined&&p.arrows[center]!==centerDir)continue;
       const base=[...new Set([...fixed,...p.requiredCells])];
       const exact=p.requiredCells.length===clueCount&&(!clueCount||base.length===clueCount);
-      const score=(l.balanced?-1:0)+(!difficulty&&l.level==='free'?25:0)+(difficulty&&l.level!==difficulty?50:0)+(exact?0:5)+Math.abs(p.requiredCells.length-clueCount)+(key(p.dots)===previous?100:0);
+      const score=(l.balanced?-1:0)+(!difficulty&&l.level==='free'?25:0)+(difficulty&&l.level!==difficulty?50:0)+(exact?0:5)+Math.abs(p.requiredCells.length-clueCount);
       // Reflections preserve evidence unless a fixed central cell changes
       // which clues are public (possible on even boards).
       const cacheKey=fixed.length&&size%2===0?null:l;
       let start=starts.get(cacheKey);
       if(start===undefined){
         const shown=base.slice(0,clueCount).map(i=>[i,p.arrows[i]]);
-        start=earlyValue(opening({...p,givens:shown}));
+        const early=opening({...p,givens:shown});
+        start={value:earlyValue(early),multiple:early.direct.length>=2};
         if(cacheKey)starts.set(cacheKey,start);
       }
-      options.push({p,base,score,start,layout:l,level:l.level,required:p.requiredCells});
+      options.push({p,base,score,start:start.value,multiple:start.multiple,exact,repeat:Number(key(p.dots)===previous),layout:l,level:l.level,required:p.requiredCells});
     }
-    // Within the same grade, also try layouts with fewer mandatory clues:
-    // spare public slots can create a better opening on those floors.
-    const order=o=>o.score-(o.base.length<=clueCount&&o.start>=4000?9:0);
-    S.shuffle(options).sort((a,b)=>order(a)-order(b)||b.start-a.start||b.p.dots.length-a.p.dots.length);
+    // Reserve first attempts for dense, compatible layouts. Adding public
+    // cells preserves a single-layer proof, but can change a nested grade.
+    // Keep the broader search for settings without a calibrated match.
+    const ready=o=>(!difficulty||o.level===difficulty)&&o.multiple&&
+      (o.exact||o.base.length<=clueCount&&(!difficulty||difficulty==='intro'));
+    const order=o=>o.score-(o.base.length<=clueCount&&o.multiple?9:0);
+    S.shuffle(options).sort((a,b)=>Number(ready(b))-Number(ready(a))||
+      (ready(a)?b.p.dots.length-a.p.dots.length:0)||order(a)-order(b)||
+      a.repeat-b.repeat||b.start-a.start||b.p.dots.length-a.p.dots.length);
     const deadline=Date.now()+(retry?14000:6500);
     // A board with cells never triggered in the prefix needs those cells given.
     // Exclude such candidates before expensive grading.

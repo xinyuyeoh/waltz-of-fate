@@ -42,8 +42,7 @@
     const result=I.verify(p,p.difficulty,deadline).puzzle;
     return result&&result.arrows.every((d,i)=>d===p.arrows[i])?result:null;
   }
-  // Compare with the verified floor before densification. Extra points may
-  // simplify a proof, but must not cost an opening or a single-layer cell.
+  // Preserve multiple opening cells and the requested proof complexity.
   function quality(p){
     const plan=root.WaltzGraded.planner(p),s=plan.single(p.givens.map(([i])=>i));
     const c=p.grade?.counts;
@@ -51,7 +50,7 @@
       triple:c?c[3]:null,nested:c?c[2]+c[3]:null};
   }
   function preserves(a,b){
-    return b.direct>=a.direct&&b.single>=a.single&&
+    return b.direct>=Math.min(2,a.direct)&&b.single>=a.single&&
       (a.triple===null||b.triple!==null&&b.triple<=a.triple&&b.nested<=a.nested);
   }
   const vacancies=p=>seq((p.size+1)**2).filter(i=>!p.dots.includes(i));
@@ -190,6 +189,70 @@
       if(!land.reason)walk({points:[from,cell],moves:[d],split:[]},land.dots);
     }
   }
+  // A point blocked by the current cast may work with different paths.
+  // Keep unaffected teams and replace the interrupted ones. Cover every
+  // missing cell and reject every wrong single-arrow flip before paying
+  // for the independent prefix proof and full replay.
+  function replaceBlocked(p,kept,floor,deadline){
+    const {row,wanted}=constraints(p),cast=kept.map(row),pool=[];
+    routes(p,Math.min(deadline,Date.now()+140),t=>pool.push(row(t)));
+    const required=[...seq(p.size**2),...wanted.map(k=>~k)];
+    const evidence=a=>[...a.cells,...a.rejects.map(k=>~k)];
+    const hits=new Map(),used=new Set(),by=new Map(required.map(i=>[i,[]]));
+    function mark(a,d){
+      for(const i of evidence(a))hits.set(i,(hits.get(i)||0)+d);
+      if(d>0)used.add(a.key);else used.delete(a.key);
+    }
+    cast.forEach(a=>mark(a,1));
+    for(const a of shuffle(pool))for(const i of evidence(a))by.get(i).push(a);
+    const fits=a=>!used.has(a.key)&&a.cells.every(i=>(hits.get(i)||0)<I.maxVisitors);
+    function search(){
+      if(Date.now()>=deadline)return null;
+      const missing=required.filter(i=>!hits.get(i));
+      if(cast.length===I.maxTeams){
+        if(missing.length)return null;
+        return assess({...p,dancers:cast.map(a=>a.team)},floor,deadline).puzzle;
+      }
+      let choices=pool;
+      for(const i of missing){
+        if(!by.get(i).length)return null;
+        if(by.get(i).length<choices.length)choices=by.get(i);
+      }
+      const gain=a=>evidence(a).filter(i=>!hits.get(i)).length;
+      for(const a of choices.filter(fits).sort((a,b)=>gain(b)-gain(a))){
+        if(Date.now()>=deadline)break;
+        cast.push(a);mark(a,1);
+        const result=search();
+        if(result)return result;
+        mark(a,-1);cast.pop();
+      }
+      return null;
+    }
+    return search();
+  }
+  function expand(p,deadline){
+    while(Date.now()<deadline){
+      const floor=quality(p),options=[];
+      for(const i of shuffle(vacancies(p))){
+        if(Date.now()>=deadline)break;
+        const dots=[...p.dots,i],kept=[];
+        for(const t of p.dancers){
+          const legal=safe({...p,dancers:[t]},dots);
+          if(legal)kept.push(legal.dancers[0]);
+        }
+        if(kept.length<I.maxTeams)options.push({dots,kept});
+      }
+      let next;
+      for(const {dots,kept} of options.sort((a,b)=>b.kept.length-a.kept.length)){
+        if(Date.now()>=deadline)break;
+        next=replaceBlocked({...p,dots},kept,floor,Math.min(deadline,Date.now()+400));
+        if(next)break;
+      }
+      if(!next)break;
+      p={...next,density:{...p.density,rounds:p.density.rounds+1}};
+    }
+    return p;
+  }
   function replan(p,deadline){
     const {row,wanted}=constraints(p),base=p.dancers.map(row),pool=[];
     routes(p,Math.min(deadline,Date.now()+450),t=>pool.push(row(t)));
@@ -252,5 +315,5 @@
     }
     return {error:'减点后未找到符合当前难度、前 5 步唯一解和完整展演规则的编排。原题已保留。可以少删几个点、换个位置，或只填数量让程序选择。'};
   }
-  root.WaltzDots={dense,finish,reduce,safe};
+  root.WaltzDots={dense,finish,reduce,safe,expand};
 })(globalThis);
