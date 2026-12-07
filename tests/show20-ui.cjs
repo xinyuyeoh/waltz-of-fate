@@ -30,13 +30,14 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
   assert.equal(await el('proof-usage').locator('li').count(),20);
   await click('proof-by-team');
   await p.locator('.mn-team').selectOption('20');
-  assert.equal(await p.locator('.mn-action').count(),8);
+  const length=await p.evaluate(()=>JSON.parse(localStorage.getItem('waltz-inference-v1')).dancers[19].moves.length);
+  assert.equal(await p.locator('.mn-action').count(),length===5?6:8);
   assert.doesNotMatch(await p.locator('.mn-root').innerText(),/第 7 步/);
   await p.keyboard.press('Escape');
   await click('answers-button');
   assert.equal(await el('verify-team').locator('option').count(),20);
   await el('verify-team').selectOption('20');
-  await p.waitForFunction(()=>document.querySelector('#verify-count').textContent.includes('/ 20'));
+  await p.waitForFunction(n=>document.querySelector('#verify-count').textContent.endsWith('/ '+n),length+Math.floor(length/3));
   await click('verify-exit');
  }
  assert.deepEqual(errors,[]);

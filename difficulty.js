@@ -221,7 +221,8 @@
   // and does not reuse the deduction engine's collision tables. Every rejected
   // value must fail a real replay, or exhaust all four directions of another
   // unknown. Local deductions are discarded when their assumption is closed.
-  function certify(input,grade){
+  function certify(input,grade,compact=false){
+    const alternatives=[];
     const {size,dots,dancers,givens}=input,rules=createWaltzRules(size);
     const board=Array(size*size).fill(-1),valid=d=>dirs.includes(d);
     for(const [c,d] of givens)board[c]=d;
@@ -235,7 +236,17 @@
       const team=dancers[t.team-1];
       if(!team||team.id!==t.team)return false;
       const hit=rules.submissionTrace({dots,arrows:a},root.WaltzInference.observed(team)).failure;
-      return hit?.step===t.step&&['blocked','sweep'].includes(hit.type);
+      if(hit?.step!==t.step||!['blocked','sweep'].includes(hit.type))return false;
+      if(compact){
+        const choices=[{team:t.team,step:t.step}];
+        for(const other of dancers){
+          if(other.id===t.team)continue;
+          const h=rules.submissionTrace({dots,arrows:a},root.WaltzInference.observed(other)).failure;
+          if(h&&['blocked','sweep'].includes(h.type))choices.push({team:other.id,step:h.step});
+        }
+        alternatives.push({leaf:t,choices});
+      }
+      return true;
     }
     function prove(s,a){
       if(a[s.cell]!==-1||!valid(s.dir)||s.rejected.length!==3)return false;
@@ -250,6 +261,23 @@
     }
     if(!grade.path.every(s=>prove(s,board))||board.includes(-1))return null;
     if(dancers.some(t=>rules.submissionTrace({dots,arrows:board},t).failure))return null;
+    if(compact){
+      // For each rejection retain at least one actual collision under the
+      // same assumptions. Minimize the latest step first, then trim each
+      // team's required prefix while preserving every rejection.
+      const cap=Math.max(...alternatives.map(x=>Math.min(...x.choices.map(h=>h.step))));
+      const limits=new Map(dancers.map(t=>[t.id,cap]));
+      const fits=h=>h.step<=limits.get(h.team);
+      for(const t of dancers){
+        let need=0;
+        for(const {choices} of alternatives){
+          if(choices.some(h=>h.team!==t.id&&fits(h)))continue;
+          need=Math.max(need,choices.find(h=>h.team===t.id).step);
+        }
+        limits.set(t.id,need);
+      }
+      for(const {leaf,choices} of alternatives)Object.assign(leaf,choices.filter(fits).sort((a,b)=>a.step-b.step)[0]);
+    }
     return board;
   }
   function summary(grade){

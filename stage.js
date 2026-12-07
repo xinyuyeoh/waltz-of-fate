@@ -1,12 +1,15 @@
 (function(root){
   const TAU=2*Math.PI;
   const colors=['#77ddff','#fdd58d'];
+  // One persistent swatch per couple, shared by costume, roster and both strokes.
   const costumes=[
-    ['#77ddff','#287d9f'],
-    ['#ffc470','#935247'],
-    ['#96edbb','#367c62'],
-    ['#f6a8e9','#895084']
+    ['#60d8ff','#206f99'],['#ffc15a','#995219'],['#80eea0','#348457'],['#ec94ff','#924fab'],
+    ['#ff917c','#a44036'],['#a7adff','#545da9'],['#d7f057','#798c22'],['#42e2c4','#158475'],
+    ['#ff80bc','#a63070'],['#82adff','#366bbe'],['#ffe49a','#ac8236'],['#bd91ff','#743bb1'],
+    ['#53c67d','#21724a'],['#ffad55','#af6229'],['#c4f8ff','#5696ad'],['#ffadcb','#b75985'],
+    ['#a5d857','#5e852c'],['#47b6ef','#266691'],['#dfc2ff','#8564ae'],['#fff5d6','#aa9675']
   ];
+  const lanes=[4,11,18,5,12,19,7,14,1,8,13,17,3,9,0,15,10,2,16,6];
   const costume=team=>costumes[(team.id-1)%costumes.length];
   const teamColor=team=>costume(team)[0];
   const lerp=(a,b,t)=>a+(b-a)*t;
@@ -120,7 +123,7 @@
     return {points,beams};
   }
 
-  function create(canvas,board,{mini=false,camera='audience'}={}) {
+  function create(canvas,board,{mini=false,camera='audience',detail=false}={}) {
     const {N,lattice,key,splitFeet,dotDelta}=createWaltzRules(board.size);
     const givens=new Map(board.inference?root.WaltzInference.givens(board):[]);
     // Keep the public symbols above all routes without redrawing every
@@ -177,7 +180,7 @@
       c.beginPath();c.ellipse(x,y,rx,ry,angle,0,TAU);c.fillStyle=fill;c.fill();
     }
     function resize(){
-      const dpr=Math.min(2,window.devicePixelRatio||1);
+      const dpr=Math.min(2,window.devicePixelRatio||1,3400/Math.max(1,canvas.clientWidth));
       width=Math.round(canvas.clientWidth*dpr);height=Math.round(canvas.clientHeight*dpr);
       canvas.width=width;canvas.height=height;
       previousStatic=undefined;
@@ -313,90 +316,83 @@
     }
 
     function routePoint(team,point,solo){
-      // Parallel lanes keep overlapping teams visible in the full view.
-      const lane=solo?0:((team.id-1)%7-3)*.045;
-      return project(point[0]+.5+lane,point[1]+.5+lane);
+      // A different row, column and pair of diagonals for each team.
+      // Straight and diagonal routes can then coexist on the same edge.
+      const i=(team.id-1)%20;
+      return project(point[0]+.5+(solo?0:(i-9.5)*.034),
+        point[1]+.5+(solo?0:(lanes[i]-9.5)*.034));
     }
+    const routeWidth=solo=>solo?Math.min(5,25/N):Math.max(.8,12/N);
     function segment(c,a,b,color,w,arrow){
-      line(c,a,b,'#091524',w+1.8);
+      line(c,a,b,'#091524',w*1.48);
       line(c,a,b,color,w);
       if(!arrow)return;
-      const [x,y]=mixPoint(a,b,.61),angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-      const h=Math.min(Math.hypot(b[0]-a[0],b[1]-a[1])*.14,w*2.1);
+      const [x,y]=mixPoint(a,b,.6),angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const h=w*1.9;
       c.save();c.translate(x,y);c.rotate(angle);
-      poly(c,[[-h,-h*.87],[h,0],[-h,h*.87],[-h*.52,0]],color,'#0a1929');
+      poly(c,[[-h,-h*.83],[h,0],[-h,h*.83],[-h*.48,0]],color,'#0a1929');
       c.restore();
     }
-    function routeLabels(c,groups){
-      for(const {point:[col,row],marks} of groups.values()){
-        const [x,y]=center([col,row]),height=project(col,row+1)[1]-project(col,row)[1];
-        const cols=Math.ceil(Math.sqrt(marks.length)),rows=Math.ceil(marks.length/cols);
-        const r=Math.min(15,height*.19,height*.33/Math.max(rows,cols));
-        marks.forEach(({step,tap,end},i)=>{
-          const count=Math.min(cols,marks.length-Math.floor(i/cols)*cols);
-          const px=x+(i%cols-(count-1)/2)*r*2.13,py=y+(Math.floor(i/cols)-(rows-1)/2)*r*2.13;
-          c.beginPath();
-          if(tap)c.roundRect(px-r,py-r,r*2,r*2,r*.24);
-          else c.arc(px,py,r,0,TAU);
-          c.fillStyle=tap?'#ffcd87':!step?'#65ecc2':end?'#cfabff':'#a2e5ff';
-          c.fill();c.lineWidth=Math.max(1,r*.14);c.strokeStyle='#0a1929';c.stroke();
-          c.textAlign='center';c.textBaseline='middle';c.fillStyle='#091a2b';
-          c.font='bold '+r*(step>=100 ? .89 : 1.14)+'px system-ui';
-          c.fillText(String(step),px,py+r*.035);
-        });
+    function paintRoute(c,{team,landed,waiting,live},solo,labels){
+      const at=p=>routePoint(team,p,solo),color=teamColor(team),w=routeWidth(solo);
+      const edge=(a,b)=>[String(a),String(b)].sort().join('/');
+      const used=new Set();
+      c.save();
+      for(let i=1;i<=landed;i++){
+        const a=team.points[i-1],b=team.points[i];
+        used.add(edge(a,b));
+        segment(c,at(a),at(b),color,w,true);
       }
-    }
-    function paintRoute(c,{team,landed,waiting,live},solo,numbered){
-      const at=p=>routePoint(team,p,solo),color=solo&&numbered?'#85dcff':teamColor(team);
-      const w=Math.min(5,Math.max(1.6,(solo?25:16)/N)),groups=new Map();
-      function mark(point,step,tap=false){
-        const pos=String(point);
-        if(!groups.has(pos))groups.set(pos,{point,marks:[]});
-        groups.get(pos).marks.push({step,tap,end:step===team.moves.length});
-      }
-      c.save();c.globalAlpha=live||solo?1:.36;
       for(let i=3;i<=landed;i+=3){
         if((i===landed&&waiting)||team.split[i/3-1]===undefined)continue;
-        const a=at(team.points[i]);
-        for(const foot of splitFeet(team.points[i],team.split[i/3-1])){
-          const b=at(foot);
-          c.setLineDash([w*1.45,w*1.1]);
-          line(c,a,b,'#ffbb67',w*.64);c.setLineDash([]);
-          if(numbered)mark(foot,i,true);
-          else {c.fillStyle='#ffbb67';c.fillRect(b[0]-w,b[1]-w,w*2,w*2);}
+        const origin=team.points[i];
+        for(const foot of splitFeet(origin,team.split[i/3-1])){
+          const a=at(origin),b=at(foot);
+          // A split can follow a travelling edge. Offset its dashed stroke
+          // so the two kinds of movement remain distinguishable in one hue.
+          if(used.has(edge(origin,foot))){
+            const offset=origin[0]===foot[0]?0:1;
+            a[offset]+=w*1.55;b[offset]+=w*1.55;
+          }
+          c.setLineDash([w*2.2,w*1.85]);
+          line(c,a,b,'#071529',w*1.45);line(c,a,b,color,w*.93);c.setLineDash([]);
+          labels.push({p:b,color,id:team.id,tap:true,live});
         }
       }
-      for(let i=0;i<=landed;i++){
-        const b=at(team.points[i]);
-        if(i)segment(c,at(team.points[i-1]),b,color,w,live||solo);
-        if(numbered)mark(team.points[i],i);
-      }
-      if(numbered)routeLabels(c,groups);
-      else if(live){
-        const a=at(team.points[0]);
-        ellipse(c,...a,w*1.45,w*1.45,'#65ecc2');
+      if(!solo)labels.push({p:at(team.points[0]),color,id:team.id,live});
+      c.restore();
+    }
+    function routeBadge(c,{p:[x,y],color,id,tap}){
+      const w=routeWidth(false),number=!tap||detail,r=w*(number?(tap?2.45:3.2):1.3);
+      c.save();c.beginPath();
+      if(tap)c.roundRect(x-r,y-r,2*r,2*r,r*.18);
+      else c.arc(x,y,r,0,TAU);
+      c.fillStyle=tap?'#0b1726':color;c.fill();
+      c.strokeStyle=tap?color:'#061222';c.lineWidth=w*.72;c.stroke();
+      if(number){
+        c.fillStyle=tap?color:'#091a2b';c.textAlign='center';c.textBaseline='middle';
+        c.font='bold '+r*1.24+'px system-ui';c.fillText(String(id),x,y+r*.05);
       }
       c.restore();
     }
-    function drawRoutes({teams,bars,trace=null},selected,opacity=1){
-      const routes=(selected?[selected]:teams).map(t=>visibleRoute(t,bars,trace)).filter(Boolean);
-      const solo=Boolean(selected||trace);
-      // Cache completed segments and labels. Only the advancing ends change
-      // continuously. Rewinding a verification rebuilds its exact prefix.
-      const key=[solo,!!trace,...routes.map(r=>[r.team.id,r.landed,!!r.waiting,r.live].join('/'))].join('|');
+    function drawRoutes({teams,bars,trace=null},opacity=1){
+      const routes=teams.map(t=>visibleRoute(t,bars,trace)).filter(Boolean);
+      const solo=!!trace;
+      const key=[solo,...routes.map(r=>[r.team.id,r.landed,!!r.waiting,r.live].join('/'))].join('|');
       if(key!==trailKey||teams!==trailTeams){
         trailKey=key;trailTeams=teams;
         trailContext.clearRect(0,0,W,H);
         routes.sort((a,b)=>Number(a.live)-Number(b.live));
-        for(const r of routes)paintRoute(trailContext,r,solo,!!selected);
+        const labels=[];
+        for(const r of routes)paintRoute(trailContext,r,solo,labels);
+        for(const label of labels.sort((a,b)=>Number(!!b.tap)-Number(!!a.tap)))routeBadge(trailContext,label);
       }
       ctx.save();ctx.globalAlpha=opacity;
       ctx.drawImage(trailLayer,0,0,W,H);
       for(const {team,landed,travel} of routes){
         if(!travel)continue;
         const a=routePoint(team,team.points[landed],solo),b=routePoint(team,team.points[landed+1],solo);
-        segment(ctx,a,mixPoint(a,b,travel),selected?'#85dcff':teamColor(team),
-          Math.min(5,Math.max(1.6,(solo?25:16)/N)),false);
+        segment(ctx,a,mixPoint(a,b,travel),teamColor(team),routeWidth(solo),false);
       }
       ctx.restore();
     }
@@ -602,7 +598,7 @@
       if(board.inference&&!mini){
         const landed=event.step-(event.kind==='land'&&progress<trigger?1:0);
         const waiting=landed===event.step&&landed%3===0&&(!splitting||progress<trigger);
-        drawRoutes({teams,trace:{landed,waiting}},null,.42);
+        drawRoutes({teams,trace:{landed,waiting}},.42);
       }
       const noShift=contact&&contact.type!=='sweep';
       // Only while verifying a point, show the two occupied legs underneath
@@ -640,7 +636,7 @@
         }
         const bx=x+(side ? 16 : -16),by=y-29;
         ctx.beginPath();ctx.roundRect(bx-9,by-6,18,12,3);
-        ctx.fillStyle=colors[side];ctx.fill();
+        ctx.fillStyle=board.inference?teamColor(team):colors[side];ctx.fill();
         ctx.fillStyle='#132233';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 9.5px system-ui';
         ctx.fillText(String(team.id).padStart(2,'0'),bx,by+.2);
       }
@@ -654,7 +650,7 @@
         const [bx,by]=project(mid+.5,mid+sign/2);
         return [bx-ax,by-ay];
       });
-      const resolution=!mini&&camera==='close'?2:1;
+      const resolution=2;
       for(const layer of [still,initial,markers,trailLayer,verificationSymbols]){
         layer.width=W*resolution;
         layer.height=H*resolution;
@@ -727,7 +723,7 @@
       // A held collision can be in the middle of a sweep. Cache the exact
       // pose, not just the event, so rewinding it always clears the overlay.
       const trace=state?.trace;
-      const token=trace?.event??state?.team??state?.routes??null;
+      const token=trace?.event??state?.routes??null;
       if(previousStatic&&previousStatic.token===token&&previousStatic.progress===trace?.progress&&
          previousStatic.before===trace?.previous&&previousStatic.teams===trace?.teams&&!state?.performances)return;
       const figures=state?.trace?traceFigures(state.trace):
@@ -743,7 +739,7 @@
       const y=focus?focusAnchor[1]-focus.y*zoom:0;
       ctx.setTransform(scale*zoom,0,0,scale*zoom,(width-W*scale)/2+x*scale,(height-H*scale)/2+y*scale);
       ctx.drawImage(state?.trace?still:initial,0,0,W,H);
-      if(state?.routes&&!state.trace)drawRoutes(state.routes,state.team);
+      if(state?.routes&&!state.trace)drawRoutes(state.routes);
       if(!state?.trace)ctx.drawImage(markers,0,0,W,H);
       if(state?.trace){
         drawTrace(state.trace,figures);

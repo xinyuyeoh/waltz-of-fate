@@ -163,7 +163,7 @@
     root.append(node('p','mn-subtle',(given.size?'金色箭头由题目给出，始终固定。':'')+'每一步沿用本队此前触发过的标准箭头，只检查当前动作是否安全、接下来能否跨格或伸腿。保留的方向仍需结合全盘核对。'));
     const controls=node('div','mn-controls'),label=node('label','','选择舞队 ');
     const select=node('select','mn-team');
-    for(const team of puzzle.dancers)select.add(new Option(pad(team.id)+' 号 · 前 6 步 / 共 '+team.moves.length+' 步',String(team.id)));
+    for(const team of puzzle.dancers)select.add(new Option(pad(team.id)+' 号 · 前 '+Math.min(6,team.moves.length)+' 步 / 共 '+team.moves.length+' 步',String(team.id)));
     label.append(select);
     const toggle=node('button','quiet','全部展开');toggle.type='button';
     controls.append(label,toggle);

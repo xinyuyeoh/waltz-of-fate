@@ -5,8 +5,7 @@
   const numbers=get('export-numbers'),status=get('export-status');
   const buttons=['export-single','export-overview','export-all'].map(get);
   const pad=id=>String(id).padStart(2,'0');
-  const ink='#182e47',blue='#2164a4',amber='#b96506',green='#087860',purple='#7144a1';
-  const colors={start:green,end:purple,walk:blue,tap:amber};
+  const ink='#182e47',green='#087860',purple='#7144a1';
   const perRow=6,orderTop=1174,rowHeight=66;
   const stepKind=(i,count)=>i===0?'start':i===count-1?'end':'walk';
   const coordinate=([x,y])=>String.fromCharCode(65+x)+(y+1);
@@ -38,6 +37,9 @@
   // Draw each visit separately, including a return to the starting tile.
   // A numbered point on either side carries the step that triggered the split.
   function draw(ctx,team,labels,collection){
+    const hue=root.WaltzStage.teamColor(team);
+    const dark='#'+hue.slice(1).match(/../g).map(x=>Math.round(parseInt(x,16)*.43).toString(16).padStart(2,'0')).join('');
+    const colors={start:green,end:purple,walk:dark,tap:dark};
     const header=labels||collection;
     const left=labels?100:32,top=labels?190:header?134:32;
     const grid=labels?840:936,cell=grid/size;
@@ -58,8 +60,8 @@
     }
     function tapMark(x,y,r){
       ctx.beginPath();ctx.roundRect(x-r,y-r,2*r,2*r,r*.28);
-      ctx.fillStyle='#fff1d5';ctx.fill();
-      ctx.lineWidth=r*.10;ctx.strokeStyle=amber;ctx.stroke();
+      ctx.fillStyle=hue;ctx.fill();
+      ctx.lineWidth=r*.10;ctx.strokeStyle=dark;ctx.stroke();
     }
     if(header){
       text(pad(team.id)+' 号舞队',58,72,48,ink,'left',750);
@@ -82,7 +84,7 @@
     for(let i=1;i<team.points.length;i++){
       const a=team.points[i-1],b=team.points[i];
       edges.add(edge(a,b));
-      line(xy(a),xy(b),width,blue);
+      line(xy(a),xy(b),width+2,dark);line(xy(a),xy(b),width,hue);
     }
     for(const [a,b] of team.branches){
       let [x,y]=xy(a),[u,v]=xy(b);
@@ -91,14 +93,14 @@
         if(x===u){x+=width*1.45;u=x;}
         else{y-=width*1.45;v=y;}
       }
-      line([x,y],[u,v],width*.67,amber,[width*1.14,width*1.12]);
+      for(const [w,c] of [[width*.67+2,dark],[width*.67,hue]])line([x,y],[u,v],w,c,[width*1.14,width*1.12]);
     }
     for(const {p,marks} of team.visits.values()){
       const [x,y]=xy(p);
       if(!labels){
         const kinds=new Set(marks.map(m=>m.kind));
-        const fill=kinds.has('start')?green:kinds.has('end')?purple:kinds.has('walk')?blue:'#fff1d5';
-        disc(x,y,width*1.38,fill,kinds.has('tap')?amber:'white',width*.30);
+        const fill=kinds.has('start')?green:kinds.has('end')?purple:kinds.has('walk')?dark:hue;
+        disc(x,y,width*1.38,fill,kinds.has('tap')?dark:'white',width*.30);
         if(kinds.has('start')&&kinds.has('end'))disc(x,y,width*.68,purple);
         continue;
       }
@@ -116,13 +118,13 @@
         const tap=kind==='tap';
         if(tap)tapMark(cx,cy,radius*.86);
         else disc(cx,cy,radius,colors[kind],'#fff',radius*.095);
-        text(step,cx,cy+radius*.035,Math.min(radius*1.14,radius*2.42/String(step).length),tap?'#884300':'white','center',720);
+        text(step,cx,cy+radius*.035,Math.min(radius*1.14,radius*2.42/String(step).length),tap?ink:'white','center',720);
       });
     }
     if(labels){
       const y=top+grid+60;
       disc(114,y,14,green);text('起点 0',140,y,25,ink,'left');
-      disc(267,y,14,blue);text('按序落脚',293,y,25,ink,'left');
+      disc(267,y,14,dark);text('按序落脚',293,y,25,ink,'left');
       disc(459,y,14,purple);text('终点',485,y,25,ink,'left');
       tapMark(610,y,13);text('同号双分点地，随后收回',636,y,25,ink,'left');
       // Keep the route readable even when the same edge is traversed both ways.

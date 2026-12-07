@@ -227,4 +227,16 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 #route-lengths button{padding:7px 3px;font-size:.85rem;font-variant-numeric:tabular-nums}
 #route-lengths button[aria-pressed=true]{border-color:#71c9bf;color:#bcfff4;background:#16424a}
 
-.roster .team.chosen{outline:2px solid #a4ebff;outline-offset:1px}
+#roster .team:disabled{opacity:1;cursor:default;color:var(--team-color);border-color:var(--team-color)}
+#roster .team.current:disabled{color:#091a2b;background:var(--team-color)}
+.legend .legend-tap{border-color:#a6d8ff}
+.legend .legend-tap::after{background:#a6d8ff}
+#route-map{width:min(96vw,1050px);max-height:96vh;padding:16px}
+.map-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.map-tools form{margin-left:auto}
+.map-tools input{vertical-align:middle}
+#route-map p{font-size:.86rem;color:#b6ccdf;margin:10px 0}
+.map-scroll{overflow:auto;max-height:74vh;margin:auto;width:min(100%,74vh)}
+#map-floor{display:block;aspect-ratio:1;height:auto;max-width:none}
+
+.route-cell.over-limit{outline:2px solid #ff637d;outline-offset:-3px;background:#582533;color:#fff}

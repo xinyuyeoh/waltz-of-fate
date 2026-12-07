@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b101a">
   <title>命运华尔兹 · 反推箭头</title>
-  <link rel="stylesheet" href="style.css?v=paths21">
+  <link rel="stylesheet" href="style.css?v=cap5v22">
   <link rel="stylesheet" href="proof.css?v=show20a">
   <link rel="stylesheet" href="move-notes.css?v=show20a">
   <link rel="stylesheet" href="scratch.css?v=show20a">
   <script defer src="rules.js"></script>
   <script defer src="early.js?v=show20a"></script>
-  <script defer src="short-routes.js?v=show20a"></script>
+  <script defer src="short-routes.js?v=cap5v22"></script>
   <script defer src="propagation.js?v=show20a"></script>
-  <script defer src="generator.js?v=show20a"></script>
-  <script defer src="difficulty.js?v=show20a"></script>
-  <script defer src="level-layouts.js?v=show20a"></script>
-  <script defer src="graded.js?v=show20a"></script>
+  <script defer src="generator.js?v=cap5v22"></script>
+  <script defer src="difficulty.js?v=cap5v22"></script>
+  <script defer src="level-layouts.js?v=cap5v22"></script>
+  <script defer src="graded.js?v=cap5v22"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
-  <script defer src="stage.js?v=paths21"></script>
+  <script defer src="stage.js?v=cap5v22"></script>
   <script defer src="music-samples.js"></script>
   <script defer src="music-tracks.js"></script>
   <script defer src="music-recordings.js"></script>
@@ -28,11 +28,11 @@
   <script defer src="scratch.js?v=show20a"></script>
   <script defer src="drawing.js?v=show20a"></script>
   <script defer src="route-zip.js?v=show20a"></script>
-  <script defer src="route-export.js?v=show20a"></script>
+  <script defer src="route-export.js?v=cap5v22"></script>
   <script defer src="proof-engine.js?v=show20a"></script>
-  <script defer src="move-notes.js?v=show20a"></script>
+  <script defer src="move-notes.js?v=cap5v22"></script>
   <script defer src="proof-view.js?v=show20a"></script>
-  <script defer src="app.js?v=paths21"></script>
+  <script defer src="app.js?v=cap5v22"></script>
 </head>
 <body>
   <header class="masthead">
@@ -117,7 +117,7 @@
         <button type="button" id="verify-arrows" class="quiet" aria-haspopup="dialog">标准箭头</button>
         <button type="button" id="verify-exit" class="quiet">退出演示</button>
       </div>
-      <div class="legend"><span><i class="legend-red"></i>激光</span><span><i class="legend-trail"></i>行进方向</span><span><i class="legend-tap"></i>双分点地</span></div>
+      <div class="legend"><span><i class="legend-red"></i>激光</span><span><i class="legend-trail"></i>实线为行进方向</span><span><i class="legend-tap"></i>同色虚线为双分点地</span><span>圆圈数字为起点队号</span></div>
     </section>
 
     <div class="side-rail">
@@ -139,7 +139,7 @@
       </div>
       <button type="button" id="verify-mine" class="primary" hidden>验证本队作答</button>
       <section class="roster-section" aria-label="舞队路径">
-        <div class="section-heading"><h3 id="roster-title">舞队路径</h3><button type="button" class="text-button" id="show-all" hidden>看全场</button></div>
+        <div class="section-heading"><h3 id="roster-title">舞队颜色</h3><button type="button" class="text-button" id="enlarge-routes" disabled>放大全盘</button></div>
         <div id="roster" class="roster"></div>
       </section>
       <div class="panel-footer">
@@ -149,6 +149,15 @@
     </aside>
     </div>
   </main>
+  <dialog id="route-map" aria-labelledby="map-title">
+    <div class="map-tools"><h2 id="map-title">全场路径</h2>
+      <label>缩放 <input type="range" id="map-zoom" min="100" max="400" step="25" value="100"></label>
+      <output id="map-scale">100%</output>
+      <form method="dialog"><button class="quiet">关闭</button></form>
+    </div>
+    <p>所有舞队共用一张盘面。数字是队号，圆圈为起点，方框为双分点地。放大后可滚动查看。</p>
+    <div class="map-scroll"><canvas id="map-floor" aria-label="全部舞队叠加路径"></canvas></div>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><button class="quiet close" aria-label="关闭出题设置">关闭</button></form>
     <h2 id="settings-title">出题设置</h2>
@@ -157,7 +166,7 @@
       <label for="board-size">盘面边长</label><input id="board-size" type="number" min="5" max="16" required><span class="setting-hint">盘面较大时可能需要公开更多箭头。程序会保留你指定的盘面和公开数量。</span>
       <label for="team-count">舞队数量</label>
       <select id="team-count" disabled><option value="20">20 组（固定）</option></select>
-      <span class="setting-hint">自动编排每队 15 步，手动可加长。只用前 6 步推完全盘并评定难度。第 7 步起继续表演，所有动作都要通过激光校验。</span>
+      <span class="setting-hint">每队走 5–10 步，自动出题优先精简路线。最多用前 6 步推完全盘并评定难度。第 7 步起继续表演，所有动作都要通过激光校验。</span>
       <label for="difficulty">推理难度</label>
       <select id="difficulty" aria-describedby="level-hint">
         <option value="">不限推理层数</option>
@@ -173,7 +182,7 @@
       <label for="center-dir">中心箭头方向</label>
       <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
       <span class="setting-hint" id="center-hint"></span>
-      <p class="setting-hint" id="coverage-hint">程序自动配置红点。公开箭头较少时建议选 5×5 至 7×7。大盘面可用的难度和公开数量组合较少。只采用覆盖全盘且答案唯一的题。</p>
+      <p class="setting-hint" id="coverage-hint">程序自动配置红点。每格最多 5 组，计算起点、常规落脚和双分点地。各档均优先减少共用路段和推理所需步数。公开箭头较少时建议选 6×6 或 7×7。大盘面可用的难度和公开数量组合较少。只采用覆盖全盘且答案唯一的题。</p>
       <div class="generate-actions">
         <button type="button" class="primary" id="route-generate">自动出题</button>
         <button type="submit" class="quiet" id="use-puzzle">验证并使用</button>
@@ -188,7 +197,8 @@
           <button type="button" class="quiet" id="route-clear">清空本队</button>
           <button type="button" class="quiet" id="export-draft" aria-haspopup="dialog">导出草稿路径图</button>
         </div>
-        <p id="route-hint" class="setting-hint">按顺序点击格子，每队至少走 15 步。</p>
+        <p id="traffic-hint" class="setting-hint" role="status"></p>
+        <p id="route-hint" class="setting-hint">按顺序点击格子，每队走 5–10 步。</p>
         <div id="route-grid" class="route-grid"></div>
         <details id="route-split-settings" hidden>
           <summary>双分点地方向</summary>
@@ -201,7 +211,7 @@
   </dialog>
   <dialog id="proof-dialog" aria-labelledby="proof-title">
     <header class="pv-header">
-      <div><h2 id="proof-title">逐步推理</h2><small>仅使用每队前 6 步 · 含完整答案</small></div>
+      <div><h2 id="proof-title">逐步推理</h2><small>每队最多用前 6 步 · 含完整答案</small></div>
       <div class="pv-tabs" role="group" aria-label="查看方式">
         <button type="button" class="quiet" id="proof-by-cell">全盘推理</button>
         <button type="button" class="quiet" id="proof-by-team">舞步复盘</button>
@@ -243,7 +253,7 @@
       <label><input type="checkbox" id="export-numbers" checked autocomplete="off">标出步序和行进顺序</label>
     </div>
     <canvas id="export-preview" aria-label="舞者路径图预览"></canvas>
-    <p class="export-key">从绿色 0 出发，按圆圈数字依次走到紫色终点。橙色方框是该步的双分点地位置，收腿后继续下一步。图下可逐步对照坐标。取消勾选可下载纯路径图。</p>
+    <p class="export-key">从绿色 0 出发，按圆圈数字依次走到紫色终点。同色虚线和方框标出该步的双分点地位置，收腿后继续下一步。图下可逐步对照坐标。取消勾选可下载纯路径图。</p>
     <div class="export-actions">
       <button type="button" class="primary" id="export-single">下载本队 PNG</button>
       <button type="button" class="quiet" id="export-overview">下载全部合图</button>
@@ -308,14 +318,14 @@
     <form method="dialog"><button class="quiet close" aria-label="关闭规则">关闭</button></form>
     <h2 id="rule-title">玩法说明</h2>
     <ol>
-      <li>20 组舞者错峰登场，每组只跳一遍，至少走 15 步。仅凭各队前 6 步、初始激光和公开箭头即可推出唯一解。起点、双分点地和收腿不另计步。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和本题公开的箭头，舞步结束后路径保留。</li>
+      <li>20 组舞者错峰登场，每组只跳一遍，走 5–10 步。仅凭各队前 6 步、初始激光和公开箭头即可推出唯一解。起点、双分点地和收腿不另计步。每格最多有 5 组经过，起点、落脚和点地均计入，同组只算一次。自动编排时，同一队不会沿走过的边折返。地台显示初始红点、激光和本题公开的箭头，舞步结束后路径保留。</li>
       <li>「舞台配乐」可随时切换三首华尔兹。切换后沿用当前舞步进度，速度恢复为所选曲目的原速，也可再调节「舞步速度」。展演和答案演示使用同一首配乐。</li>
       <li>舞者合抱旋转，每三拍前进一格，第三拍落格并触发箭头。旋转和换步不改变路径。双分点地另用一小节。</li>
       <li>每组按初始激光独立推演。每一步都可走向任意相邻的上下左右格，只要不越界、不穿过激光，落脚后也没有被扫到。其他方向能否通行不影响判定。</li>
       <li>每格都有一枚箭头。常规移动时，两位舞者先在目标格落脚合步，再由该格箭头带动整盘红点和激光平移一格，越界从对侧回到盘面。移动过程中扫到舞者的腿就算违规。</li>
       <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
-      <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。结合初始激光、已知箭头和舞队前几步，先确定新箭头，再用已确定的方向继续推理其他格。展演中和结束后均可点击舞队编号，单独查看该队已走过的路径。实线箭头表示舞者行进方向，金色圆底箭头表示公开的盘面方向。绿色 0 是起点，圆圈数字表示步序，紫色是终点。橙色虚线连接同一步双分点地的两个方框。展演结束后保留当前选队，未选队时默认显示 01 号。点击「看全场」恢复所有队的路径。</li>
+      <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。结合初始激光、已知箭头和舞队前几步，先确定新箭头，再用已确定的方向继续推理其他格。所有舞队的路径始终叠加在同一盘面。实线箭头表示行进方向，同色虚线表示双分点地，圆圈数字是起点队号。可点「放大全盘」看细节，方框内也会标出队号。金色圆底箭头是盘面公开的方向。</li>
       <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
       <li>在作答区或「作答与草稿」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示前 6 步每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
       <li>在「作答与草稿」中，选「排除箭头」后选方向、点格子，再点一次恢复。选「画激光」可沿格线画线、增删红点，也可复制初始激光，再按箭头平移。平移后相邻红点会重新连线。</li>
