@@ -292,7 +292,7 @@
       const counts=[0,0,0,0];for(const s of path)counts[s.depth]++;
       const level=counts[3]?'hard':counts[2]>=4?'medium':counts[2]===3?'easy':counts[2]?'gap':'intro';
       return {level,counts,path};
-    }catch(e){if(e===stop)return {error:'本次未能在搜索限额内确认难度。'};throw e;}
+    }catch(e){if(e===stop)return {inconclusive:true,error:'本次未能在搜索限额内确认难度。'};throw e;}
   }
   // Independent proof checker for larger boards. It knows no planted arrows
   // and does not reuse the deduction engine's collision tables. Every rejected

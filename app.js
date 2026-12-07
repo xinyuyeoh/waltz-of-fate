@@ -9,7 +9,7 @@
         initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
         difficulty:saved.difficulty??'',givens:inference.givens(saved)}).puzzle;
     }
-    if(puzzle)puzzle.centerChoice=saved.centerChoice??"";
+    if(puzzle){puzzle.centerChoice=saved.centerChoice??"";puzzle.density=saved.density;}
     previousPuzzleRejected=!!saved&&!puzzle;
   }catch{previousPuzzleRejected=true;}
   puzzle??=inference.defaultPuzzle();
@@ -491,6 +491,16 @@
     const dir=new Map(p.givens).get(inference.centerIndex(draftSize));
     return dir!==undefined&&(chosenCenter()===undefined||chosenCenter()===dir);
   }
+  function densityReport(p){
+    const d=p.density;
+    if(!d)return '';
+    const total=d.blocked+d.difficulty+d.unknown;
+    const change=p.dots.length-d.start;
+    const result=d.complete?'保持当前编排、箭头和推理要求时，已无法单独再加一个红点。':
+      `还有 ${d.unknown} 个位置未能完成推理校验，暂不能确认是否还可加点。`;
+    const summary=change?`红点从 ${d.start} 个增至 ${p.dots.length} 个（净增 ${change}）。`:`保留原有 ${d.start} 个红点。`;
+    return "\n"+summary+`共搜索和复核 ${d.rounds} 轮。剩余 ${total} 个空位中，${d.blocked} 个会妨碍舞步或进出场，${d.difficulty} 个不符合推理要求。${result}\n`;
+  }
   function clueReport(p){
     const cells=p.givens.map(([i])=>i);
     const plan=WaltzGraded.planner(p),first=plan.single(cells);
@@ -640,7 +650,7 @@
     difficulty.value=puzzle.difficulty??'';describeLevel();
     clueInput.value=String(puzzle.givens.length);
     updatePicker();
-    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 单格最多 ${inference.traffic(puzzle.size,teams).peak} / 5 组 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)} · ${rangeLabel(inference.travel(puzzle.dancers))}${gradeLabel(puzzle)}。${clueReport(puzzle)}`;
+    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 单格最多 ${inference.traffic(puzzle.size,teams).peak} / 5 组 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)} · ${rangeLabel(inference.travel(puzzle.dancers))}${gradeLabel(puzzle)}。${densityReport(puzzle)}${clueReport(puzzle)}`;
     showRoute();
     settings.showModal();
     settings.scrollTop=0;
@@ -685,14 +695,14 @@
     const local=location.protocol==='file:'&&modules.some(s=>s.src);
     if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
     const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
-    engine.push('onmessage=e=>postMessage(WaltzInference[e.data.method](e.data.config));');
+    engine.push('WaltzInference.progress=progress=>postMessage({progress});onmessage=e=>postMessage(WaltzInference[e.data.method](e.data.config));');
     const url=URL.createObjectURL(new Blob([engine.join('\n')],{type:'text/javascript'}));
     let worker;
     try{worker=new Worker(url);}catch(error){URL.revokeObjectURL(url);throw error;}
     let cancel;
     const promise=new Promise((resolve,reject)=>{
       cancel=()=>resolve(null);
-      worker.onmessage=e=>resolve(e.data);
+      worker.onmessage=e=>{if(e.data?.progress){report.textContent=e.data.progress;return;}resolve(e.data);};
       worker.onerror=e=>reject(new Error(e.message));
       worker.postMessage({method,config});
     }).finally(()=>{worker.terminate();URL.revokeObjectURL(url);});
@@ -815,7 +825,7 @@
     keepLasers.checked=true;
     updatePicker();
     report.textContent=`已生成 ${routes.length} 组，${rangeLabel(inference.travel(next.dancers))}。自动配置 ${next.dots.length} 个红点。最多用到每队前 5 步已验证全盘唯一解，全部舞步均符合激光规则。点击「验证并使用」换题。`;
-    report.textContent+=" "+clueReport(next);
+    report.textContent+=" "+densityReport(next)+clueReport(next);
     const spread=WaltzShort.spread(next);
     report.textContent+=` 全盘单格最多 ${spread.peak} / 5 组（含起点和双分点地）。`;
     if(next.grade){
@@ -860,6 +870,7 @@
       return;
     }
     puzzle=result.puzzle;
+    if(unchanged&&source.difficulty===puzzle.difficulty)puzzle.density=source.density;
     puzzle.centerChoice=pinCenter()?centerInput.value:"";
     teams.splice(0,teams.length,...puzzle.dancers);
     mountBoards();

@@ -4,18 +4,36 @@
   const I=root.WaltzInference,{shuffle}=root.WaltzShort;
   const seq=n=>Array.from({length:n},(_,i)=>i);
   const dirs=[0,1,2,3];
+  // During a trial the arrows and on-board paths are fixed. Query the
+  // original lattice through the cumulative translation instead of copying
+  // every dot for every beat. Accepted boards still undergo full replay.
   function safe(p,dots){
-    const r=createWaltzRules(p.size),dancers=[];
+    const r=createWaltzRules(p.size),L=p.size+1,initial=new Set(dots),dancers=[];
+    const arrow=([x,y])=>p.arrows[x+y*p.size];
     for(const t of p.dancers){
-      const points=I.withEntry(p.size,t.points.slice(1),dots);
-      const moves=[r.deltas.findIndex(v=>v.every((x,i)=>points[0][i]+x===points[1][i])),...t.moves.slice(1)];
-      if(moves[0]<0)return null;
-      const team={...t,points,moves,exitDir:undefined};
-      const trace=r.soloTrace({dots,arrows:p.arrows},team);
-      if(trace.error)return null;
-      const last=trace.steps.at(-1);
-      if(!r.ports(points.at(-1),new Set((last.split??last.land).dots)).length)return null;
-      dancers.push(team);
+      let dx=0,dy=0;
+      const shifted={has:i=>initial.has((i%L+L-dx)%L+L*((Math.floor(i/L)+L-dy)%L))};
+      const move=d=>{
+        dx=(dx+r.deltas[d][0]+L)%L;
+        dy=(dy+r.deltas[d][1]+L)%L;
+      };
+      const entry=r.ports(t.points[1],initial)[0];
+      if(entry===undefined)return null;
+      for(let i=1;i<t.points.length;i++){
+        const q=t.points[i],d=arrow(q);
+        if(i>1&&r.blocked(shifted,t.points[i-1],t.moves[i-1]))return null;
+        if(r.sweepsLanding(shifted,q,d))return null;
+        move(d);
+        if(i%3===0){
+          const axis=t.split[i/3-1];
+          if(r.splitBlock(shifted,q,axis)||r.splitSweep(shifted,q,axis,p.arrows))return null;
+          for(const foot of r.splitFeet(q,axis))move(arrow(foot));
+        }
+      }
+      const exitDir=r.ports(t.points.at(-1),shifted)[0];
+      if(exitDir===undefined)return null;
+      const points=[r.outside(t.points[1],entry),...t.points.slice(1)];
+      dancers.push({...t,points,moves:[(entry+2)%4,...t.moves.slice(1)],exitDir});
     }
     return {...p,dots,dancers};
   }
@@ -24,29 +42,99 @@
     const result=I.verify(p,p.difficulty,deadline).puzzle;
     return result&&result.arrows.every((d,i)=>d===p.arrows[i])?result:null;
   }
-  // Adding points can only obstruct a fixed real dance. First prune additions
-  // that already obstruct it alone, then try several orders and regrade.
+  // Compare with the verified floor before densification. Extra points may
+  // simplify a proof, but must not cost an opening or a single-layer cell.
+  function quality(p){
+    const plan=root.WaltzGraded.planner(p),s=plan.single(p.givens.map(([i])=>i));
+    const c=p.grade?.counts;
+    return {direct:s.early.direct.length,single:s.rounds.size,
+      triple:c?c[3]:null,nested:c?c[2]+c[3]:null};
+  }
+  function preserves(a,b){
+    return b.direct>=a.direct&&b.single>=a.single&&
+      (a.triple===null||b.triple!==null&&b.triple<=a.triple&&b.nested<=a.nested);
+  }
+  const vacancies=p=>seq((p.size+1)**2).filter(i=>!p.dots.includes(i));
+  function assess(candidate,floor,deadline){
+    if(!candidate)return {reason:'blocked'};
+    if(Date.now()>=deadline)return {reason:'unknown'};
+    const result=I.verify(candidate,candidate.difficulty,deadline);
+    const q=result.puzzle;
+    if(!q){
+      if(result.code==='level'||result.code==='depth'&&!result.inconclusive)return {reason:'difficulty'};
+      return {reason:'unknown'};
+    }
+    if(!q.arrows.every((d,i)=>d===candidate.arrows[i])||floor.triple!==null&&!q.grade)
+      return {reason:'unknown'};
+    if(!preserves(floor,quality(q)))return {reason:'difficulty'};
+    return {puzzle:q};
+  }
+
+  // Explore different orders, including removing one old point to make room
+  // for several new ones. Intermediate sets need only be physically legal:
+  // two additions together can pass a grade that either alone would miss.
   function dense(p,deadline){
-    const empty=seq((p.size+1)**2).filter(i=>!p.dots.includes(i));
-    const searchUntil=Date.now()+Math.max(0,deadline-Date.now())*.62;
-    const viable=shuffle(empty).filter(i=>Date.now()<searchUntil&&safe(p,[...p.dots,i]));
-    const candidates=new Map();
-    for(let pass=0;pass<12&&Date.now()<searchUntil;pass++){
-      let q=p;
-      for(const i of shuffle(viable)){
-        if(pass&&Date.now()>=searchUntil)break;
-        const next=safe(q,[...q.dots,i]);
+    const floor=quality(p),free=vacancies(p),seen=new Set(),sets=[];
+    let best=p,rounds=0;
+    const searchUntil=Date.now()+Math.max(0,deadline-Date.now())*.60;
+    function grow(base,slots){
+      rounds++;
+      let current=base;
+      for(const i of slots){
+        if(Date.now()>=searchUntil)break;
+        const next=safe(p,[...current,i]);
         if(!next)continue;
-        candidates.set(next.dots.slice().sort().join(),next);
-        q=next;
+        current=next.dots;
+        if(current.length<=p.dots.length)continue;
+        const key=current.slice().sort((a,b)=>a-b).join(',');
+        if(!seen.has(key)){seen.add(key);sets.push(current);}
       }
-      if(q.dots.length===p.dots.length+viable.length)break;
     }
-    for(const q of [...candidates.values()].sort((a,b)=>b.dots.length-a.dots.length)){
-      const result=certify(q,deadline+650);
-      if(result)return result;
+    // An obstruction persists under addition on a fixed dance, so only
+    // retest rejected positions after a removal.
+    const viable=[];
+    for(const i of shuffle(free.slice())){
+      if(Date.now()>=searchUntil)break;
+      if(safe(p,[...p.dots,i]))viable.push(i);
     }
-    return p;
+    const drops=shuffle(p.dots.slice());
+    for(let pass=0;pass<Math.max(16,drops.length)&&Date.now()<searchUntil;pass++){
+      if(viable.length)grow(p.dots,shuffle(viable.slice()));
+      if(pass<drops.length)grow(p.dots.filter(i=>i!==drops[pass]),shuffle(free.slice()));
+    }
+    for(const dots of sets.sort((a,b)=>b.length-a.length)){
+      if(Date.now()>=deadline)break;
+      const q=assess(safe(p,dots),floor,deadline).puzzle;
+      if(q){best=q;break;}
+    }
+    return {...best,density:{start:p.dots.length,rounds}};
+  }
+
+  // Run on the actual final choreography, after any extensions and changes
+  // to team order. Restart after each accepted addition. Only a full pass
+  // with no unresolved positions warrants saying no single point fits.
+  function finish(p){
+    const start=p.density?.start??p.dots.length;
+    const obstructed=new Set();
+    let rounds=p.density?.rounds??0,current=p;
+    for(;;){
+      rounds++;
+      const floor=quality(current),counts={blocked:0,difficulty:0,unknown:0};
+      let added=false;
+      const free=vacancies(current);
+      for(const [index,i] of free.entries()){
+        if(index%4===0)I.progress?.(`当前 ${current.dots.length} 个红点，正在逐个检查剩余空位（${index+1} / ${free.length}）。`);
+        // Once physically blocked, adding more points cannot reopen a path.
+        // Recheck grade failures because their deductions can change.
+        if(obstructed.has(i)){counts.blocked++;continue;}
+        const candidate=safe(current,[...current.dots,i]);
+        if(!candidate)obstructed.add(i);
+        const result=assess(candidate,floor,Date.now()+3500);
+        if(result.puzzle){current=result.puzzle;added=true;break;}
+        counts[result.reason]++;
+      }
+      if(!added)return {...current,density:{start,rounds,...counts,complete:counts.unknown===0}};
+    }
   }
 
   // A single changed arrow that survives every prefix proves non-uniqueness.
@@ -164,5 +252,5 @@
     }
     return {error:'减点后未找到符合当前难度、前 5 步唯一解和完整展演规则的编排。原题已保留。可以少删几个点、换个位置，或只填数量让程序选择。'};
   }
-  root.WaltzDots={dense,reduce};
+  root.WaltzDots={dense,finish,reduce,safe};
 })(globalThis);

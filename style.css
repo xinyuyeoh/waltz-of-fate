@@ -217,7 +217,8 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 /* Keep generation and its result together, above the optional route editor. */
 .generate-form .draft-summary{grid-column:1/-1;margin:4px 0 0;border-top:1px solid #354761;padding-top:12px;color:var(--text);font-weight:650}
 .generate-form .generate-actions{justify-content:flex-start;flex-wrap:wrap}
-#generate-status{margin:0;min-height:0;color:var(--cyan)}
+#generate-status,#current-puzzle{white-space:pre-line}
+#generate-status{margin:0;min-height:0;color:var(--cyan);max-height:32vh;overflow:auto}
 #generate-status:empty{display:none}
 #team-count{width:100%}
 #difficulty{grid-column:2/-1;justify-self:start;width:min(100%,18rem);min-width:0;padding:7px 9px;background:#111b29;color:var(--text);border:1px solid #4c6280;border-radius:7px;font:inherit}

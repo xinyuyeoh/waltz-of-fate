@@ -400,7 +400,7 @@
       const attached=D.attach(puzzle,grade.level,grade);
       if(attached.error)return attached;
     }else{
-      if(difficulty)return {code:'depth',error:'仅看每队前 5 步无法确认所选难度。'+grade.error};
+      if(difficulty)return {code:'depth',inconclusive:!!grade.inconclusive,error:'仅看每队前 5 步无法确认所选难度。'+grade.error};
       const solved=solveObserved(short,deadline);
       if(solved.error)return {...solved,error:'仅看每队前 5 步，'+solved.error};
       puzzle.arrows=solved.arrows;

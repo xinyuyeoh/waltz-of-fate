@@ -32,7 +32,8 @@
   function improve(p,deadline){
     if(p.maxSteps===5)return p;
     const next=S.extend(p,deadline);
-    return check(next,p.givens.map(([i])=>i),p.difficulty,deadline+1800).puzzle??p;
+    const q=check(next,p.givens.map(([i])=>i),p.difficulty,deadline+1800).puzzle;
+    return q&&(!p.grade||q.grade)?q:p;
   }
   // Only a confirmed, complete proof can replace the original puzzle. The
   // fast single-assumption passes below merely order the swaps to try.
@@ -137,9 +138,9 @@
     // First seek multiple independent starting cells. Within that group
     // reward additional openings, shared evidence and further deductions.
     const follow=plan.unlocked(cells);
-    return [-Math.min(2,e.direct.length),counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,-e.joint,
-      counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-follow,-e.path.length,-e.one,e.teams.length,
-      plan.readilyRecovered(cells),-p.dots.length,-s.opening,s.cost,evidence,S.spread(p).score];
+    return [-Math.min(2,e.direct.length),counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,
+      counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-p.dots.length,-e.joint,-follow,-e.path.length,-e.one,e.teams.length,
+      plan.readilyRecovered(cells),-s.opening,s.cost,evidence,S.spread(p).score];
   }
   function optimize(p,pinned,deadline){
     if(!p.givens.length||Date.now()>=deadline)return p;
@@ -187,6 +188,21 @@
       cells.push(pick);
     }
     return cells;
+  }
+  function finalize(p){
+    // Start a fresh search from each denser winner. A different arrangement
+    // can expose exchanges that were impossible on the original floor.
+    const until=Date.now()+(p.size>9?3500:1600);
+    while(Date.now()<until){
+      const next=root.WaltzDots.dense(p,Math.min(until,Date.now()+1200));
+      const grew=next.dots.length>p.dots.length;
+      next.density.start=p.density.start;
+      next.density.rounds+=p.density.rounds;
+      p=next;
+      if(!grew)break;
+    }
+    const full=leadWithEvidence(improve(p,Date.now()+1200));
+    return root.WaltzDots.finish({...full,density:p.density});
   }
   function generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry}){
     const fixed=clueCount&&(pinCenter||centerDir!==undefined)?[I.centerIndex(size)]:[];
@@ -251,15 +267,19 @@
     }
     if(qualified.length){
       const rank=(a,b)=>compare(a.score,b.score);
-      const finalists=qualified.map(p=>root.WaltzDots.dense(p,Date.now()+(size>9?1800:550)));
-      const ranked=finalists.map(p=>({p,score:burden(p)})).sort(rank);
+      const ranked=qualified.map(p=>({p,score:burden(p)})).sort(rank);
       const until=Date.now()+(retry?5500:2600);
       for(const [i,row] of ranked.entries()){
         const end=Date.now()+Math.ceil((until-Date.now())/(ranked.length-i));
         row.p=optimize(row.p,fixed[0],end);
         row.score=burden(row.p);
       }
-      return {puzzle:leadWithEvidence(improve(ranked.sort(rank)[0].p,Date.now()+1200))};
+      for(const [i,row] of ranked.entries()){
+        I.progress?.(`正在比较第 ${i+1} / ${ranked.length} 套编排的红点数量，尝试不同加点顺序和换位组合。`);
+        row.p=root.WaltzDots.dense(row.p,Date.now()+(size>9?2200:750)*(retry?2:1));
+        row.score=burden(row.p);
+      }
+      return {puzzle:finalize(ranked.sort(rank)[0].p)};
     }
     const failure={error:'本次未找到同时满足当前设置、每格最多 5 组和前 5 步唯一解的题。当前题目已保留。',retry:true};
     // Never change the requested settings silently. Offer a verified alternative.
@@ -269,8 +289,8 @@
       if(Date.now()>=until)break;
       const result=check(p,required,difficulty,until);
       if(result.puzzle){
-        const dense=root.WaltzDots.dense(result.puzzle,Date.now()+(size>9?1800:550));
-        failure.alternative=leadWithEvidence(improve(optimize(dense,fixed[0],Date.now()+1300),Date.now()+800));
+        const chosen=optimize(result.puzzle,fixed[0],Date.now()+1300);
+        failure.alternative=finalize(root.WaltzDots.dense(chosen,Date.now()+(size>9?2200:900)));
         failure.error+=' 同尺寸、同难度设置下，已验证一题公开 '+required.length+' 格的备选题。';
         break;
       }
