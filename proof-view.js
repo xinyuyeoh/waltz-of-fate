@@ -316,8 +316,9 @@
         const node={...step,accepted:[accepted]};
         const card=el('details','pv-card'),body=el('div','pv-body');
         const text=(i+1)+'　'+values(node.accepted);
-        const depth=graded?['','单层','双层','三层'][step.depth]+' · 第 '+(++counts[step.depth])+' 次':'';
-        const label=graded?depth:node.local?prefixLabel(node.scope):step===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
+        const openingLabel=step.openingRound===1?'开局直推 · ':step.openingRound?'前两步接推 · ':'';
+        const depth=graded?openingLabel+['','单层','双层','三层'][step.depth]+' · 第 '+(++counts[step.depth])+' 次':'';
+        const label=graded?depth:openingLabel?openingLabel+'前两步':node.local?prefixLabel(node.scope):step===data.start?input.pair.map(pad).join('、')+' 号前两步':at(node);
         const summary=el('summary');
         summary.append(el('strong','',text),el('span','',label));
         summary.onclick=e=>{
@@ -326,9 +327,14 @@
         };
         card.append(summary,body);list.append(card);
         rows.push({node,before:known,el:card});
-        select.add(new Option(graded?text+' · '+depth:text,String(i)));
+        select.add(new Option(graded?text+' · '+depth:openingLabel?text+' · '+label:text,String(i)));
         if(graded){
-          line(body,'结合已确定的箭头，逐一排除 '+cell(step.cell)+' 的其他方向。');
+          if(step.openingRound){
+            const e=WaltzDifficulty.evidence(step);
+            line(body,(step.openingRound===1?'只用初始盘面和公开箭头，':'沿用前面已推出的箭头，')+
+              '观察 '+e.pair.map(pad).join('、')+' 号舞队的'+(e.steps===1?'第 1 步':'前 2 步')+'，就能确定 '+cell(step.cell)+'。');
+          }else line(body,'结合已确定的箭头，逐一排除 '+cell(step.cell)+' 的其他方向。');
+          if(step.parents?.length)line(body,"这一步用到 "+values(step.parents.map(c=>[c,prior.get(c)]))+"。","pv-note");
           for(const r of step.rejected)branch(body,step.cell,r.dir,r.tree,prior);
           line(body,'只剩 '+values(node.accepted)+'，可以填入盘面。','pv-result');
           known=new Map([...known,...node.accepted]);
@@ -338,7 +344,8 @@
         else if(!i)first(body,data.start);
         if(step!==data.start||node.local){
           if(step.accepted.length>1)line(body,'这次点地同时约束多个格子。下面核对同一组方向组合，先看 '+cell(accepted[0])+'。');
-          lead(body,node,prior);
+          if(node.openingRound)line(body,node.openingRound===1?"只用初始盘面、公开箭头和前两步，就能直接确定这一格。":"沿用已推出的箭头，继续检查前两步。");
+          else lead(body,node,prior);
           exclude(body,node,prior);
           line(body,'其余可能均被排除，可以确定 '+values(node.accepted)+'。','pv-result');
         }

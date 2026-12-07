@@ -12,6 +12,28 @@ function audit(p){
   }
   assert.ok(cells.every(c=>c.size>=1&&c.size<=5));
   const r=createWaltzRules(p.size),prefix=I.observations(p);
+  const early=WaltzGraded.opening(p);
+  const two=p.dancers.map(t=>({id:t.id,points:t.points.slice(0,3),moves:t.moves.slice(0,2),split:[]}));
+  assert.deepEqual(D.openingTests({...p,dancers:two})(p.givens),early);
+  const known=new Set(p.givens.map(([i])=>i));
+  for(const step of p.grade?.path??[]){
+    assert.ok((step.parents??[]).every(i=>known.has(i)));
+    known.add(step.cell);
+  }
+  for(const s of early.direct){
+    assert.ok(!new Map(p.givens).has(s.cell));
+    assert.equal(s.dir,p.arrows[s.cell]);
+    for(const {dir,tree} of s.rejected){
+      const arrows=Array(p.size**2).fill(-1);
+      for(const [i,d] of p.givens)arrows[i]=d;
+      arrows[s.cell]=dir;
+      const hit=r.submissionTrace({dots:p.dots,arrows},two[tree.team-1]).failure;
+      assert.ok(hit&&['blocked','sweep'].includes(hit.type));
+      assert.equal(hit.step,tree.step);
+      assert.ok(hit.step<=2);
+    }
+  }
+  if(p.grade)assert.deepEqual(p.grade.path.slice(0,early.direct.length).map(s=>s.cell),early.direct.map(s=>s.cell));
   for(const t of p.dancers){
     assert.ok(t.moves.length>=5&&t.moves.length<=p.maxSteps);
     assert.equal(t.split.length,Math.floor(t.moves.length/3));
@@ -37,6 +59,13 @@ function audit(p){
   assert.deepEqual(v.arrows,p.arrows,v.error);
 }
 const original=I.defaultPuzzle();audit(original);
+assert.deepEqual(WaltzGraded.opening(original).teams,[1,2]);
+assert.equal(WaltzGraded.opening(original).one,0);
+assert.equal(WaltzGraded.opening(original).direct.length,2);
+assert.deepEqual(new Set(original.grade.path[2].parents),new Set([22,23]));
+assert.equal(WaltzGraded.planner(original).unlocked([7]),5);
+const ungraded=I.explain(original);
+assert.deepEqual(ungraded.path.slice(0,2).map(s=>s.openingRound),[1,1]);
 assert.ok(I.createRound({teamCount:10}).error);
 const short=config(structuredClone(original));short.routes[0].length=5;
 assert.equal(I.build(short).code,'length');

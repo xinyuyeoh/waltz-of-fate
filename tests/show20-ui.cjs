@@ -14,7 +14,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
   await el('center-dir').selectOption(size===5?'pin':'');
   await el('max-steps').fill(size===5?'5':'12');await el('difficulty').selectOption('medium');await click('route-generate');
   await p.waitForFunction(()=>!document.querySelector('#generate-puzzle').inert,null,{timeout:60000});
-  const report=await el('generate-status').innerText();console.log(report);assert.match(report,/单层推理开局可确定/);assert.match(report,/前 5 步已验证全盘唯一解/);
+  const report=await el('generate-status').innerText();console.log(report);assert.match(report,/看到第 2 步累计可直接确定/);assert.match(report,/前 5 步已验证全盘唯一解/);
   await click('apply-edits');await el('settings').waitFor({state:'hidden'});
   await p.reload();await click('settings-button');
   assert.equal(await el('center-dir').inputValue(),size===5?'pin':'');
@@ -26,6 +26,8 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
   await p.keyboard.press('Escape');await click('proof-open');await el('proof-navigation').waitFor();
   const choices=await el('proof-index').locator('option').allTextContents();
   assert.equal(choices.length,size*size-count);
+  assert.match(choices[0],/开局直推/);assert.match(choices[1],/开局直推/);
+  assert.match(report,/看到第 2 步累计可直接确定 [2-9] 格/);
   assert.ok(choices.filter(s=>s.includes('双层')).length>=4);
   assert.ok(!choices.some(s=>s.includes('三层')));
   await el('proof-index').selectOption(String(choices.length-1));

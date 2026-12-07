@@ -19,6 +19,78 @@
     const hits=s.rejected.flatMap(r=>leaves(r.tree));
     return {pair:[...new Set(hits.map(h=>h.team))].sort((a,b)=>a-b),steps:Math.max(...hits.map(h=>h.step))};
   }
+  // Build evidence using only the two observed landings. A missing second
+  // arrow cannot invalidate an entry direction, but a blocked crossing can.
+  // Cache the collision tests so the generator can compare many clue sets.
+  function openingTests({size,dots,dancers}){
+    const r=createWaltzRules(size),slot=([x,y])=>x+y*size;
+    const tests=[],arrows=Array(size*size).fill(-1),board={dots,arrows};
+    for(const t of dancers){
+      const team={id:t.id,points:t.points.slice(0,3),moves:t.moves.slice(0,2),split:[]};
+      const [a,b]=team.points.slice(1).map(slot);
+      for(const first of dirs){
+        arrows[a]=first;
+        const hit=r.submissionTrace(board,team).failure;
+        if(hit&&hit.type!=='missing'){
+          tests.push({cell:a,dir:first,team:t.id,step:hit.step});
+        }else{
+          for(const second of dirs){
+            arrows[b]=second;
+            const h=r.submissionTrace(board,team).failure;
+            if(h)tests.push({cell:b,dir:second,team:t.id,step:2,requires:a,value:first});
+          }
+          arrows[b]=-1;
+        }
+        arrows[a]=-1;
+      }
+    }
+    return function opening(givens){
+      const known=new Map(givens),path=[];
+      for(let round=1;;round++){
+        const byCell=new Map();
+        for(const t of tests){
+          if(known.has(t.cell)||t.requires!==undefined&&known.get(t.requires)!==t.value)continue;
+          if(!byCell.has(t.cell))byCell.set(t.cell,new Map());
+          const failed=byCell.get(t.cell);
+          if(!failed.has(t.dir))failed.set(t.dir,[]);
+          failed.get(t.dir).push(t);
+        }
+        const batch=[];
+        for(const [cell,failed] of byCell){
+          if(failed.size!==3)continue;
+          // Three rejected directions. Prefer earlier evidence, then the
+          // smallest set of teams that really suffices for those rejections.
+          const [x,y,z]=[...failed.values()];
+          let best,score=Infinity;
+          for(const a of x)for(const b of y)for(const c of z){
+            const cost=10*Math.max(a.step,b.step,c.step)+new Set([a.team,b.team,c.team]).size;
+            if(cost<score){score=cost;best=[a,b,c];}
+          }
+          const rejected=best.map(({dir,team,step})=>({dir,tree:{team,step,depth:0}}));
+          batch.push({cell,dir:dirs.find(d=>!failed.has(d)),rejected,depth:1,openingRound:round});
+        }
+        if(!batch.length)break;
+        // Present more cells early by reusing teams already on stage. All
+        // proofs in this batch were constructed before adding any of them.
+        const seen=new Set();
+        const cost=s=>{
+          const e=evidence(s);
+          return 10*e.steps+e.pair.filter(id=>!seen.has(id)).length;
+        };
+        while(batch.length){
+          batch.sort((a,b)=>cost(a)-cost(b)||a.cell-b.cell);
+          const s=batch.shift();
+          for(const id of evidence(s).pair)seen.add(id);
+          known.set(s.cell,s.dir);
+          path.push(s);
+        }
+      }
+      const direct=path.filter(s=>s.openingRound===1),sources=direct.map(evidence);
+      const teams=[...new Set(sources.flatMap(s=>s.pair))];
+      return {path,direct,teams,one:sources.filter(s=>s.steps===1).length,
+        joint:sources.filter(s=>s.pair.length>1).length};
+    };
+  }
   function engine({size,dots,dancers,givens},deadline=Infinity){
     dancers=dancers.map(root.WaltzInference.observed);
     const rules=createWaltzRules(size),n=size*size,L=size+1,slot=([x,y])=>x+size*y;
@@ -212,6 +284,11 @@
       if(path&&path.filter(s=>s.depth===2).length>1)path=second()??path;
       if(!path)path=greedy(3);
       if(!path)return {error:'按逐格排除规则，三层以内未能推完全盘。'};
+      // Show independent openings first, then their consequences. Moving
+      // proven single-layer cells forward cannot add an assumption.
+      const opening=openingTests(input)(input.givens).path;
+      const early=new Set(opening.map(s=>s.cell));
+      path=[...opening,...path.filter(s=>!early.has(s.cell))];
       const counts=[0,0,0,0];for(const s of path)counts[s.depth]++;
       const level=counts[3]?'hard':counts[2]>=4?'medium':counts[2]===3?'easy':counts[2]?'gap':'intro';
       return {level,counts,path};
@@ -226,6 +303,7 @@
     const {size,dots,dancers,givens}=input,rules=createWaltzRules(size);
     const board=Array(size*size).fill(-1),valid=d=>dirs.includes(d);
     for(const [c,d] of givens)board[c]=d;
+    let openingRound=0;
     function contradiction(t,a){
       if(t.chain)return t.chain.every(s=>prove(s,a))&&contradiction(t.end,a);
       if(t.branches){
@@ -237,7 +315,8 @@
       if(!team||team.id!==t.team)return false;
       const hit=rules.submissionTrace({dots,arrows:a},root.WaltzInference.observed(team)).failure;
       if(hit?.step!==t.step||!['blocked','sweep'].includes(hit.type))return false;
-      if(compact){
+      if(openingRound&&t.step>2)return false;
+      if(compact&&!openingRound){
         const choices=[{team:t.team,step:t.step}];
         for(const other of dancers){
           if(other.id===t.team)continue;
@@ -259,9 +338,16 @@
       }
       a[s.cell]=s.dir;return true;
     }
-    if(!grade.path.every(s=>prove(s,board))||board.includes(-1))return null;
+    const initial=board.slice();
+    for(const s of grade.path){
+      openingRound=s.openingRound??0;
+      // A direct opening must also work with all other deductions hidden.
+      if(openingRound===1&&!prove(s,initial.slice()))return null;
+      if(!prove(s,board))return null;
+    }
+    if(board.includes(-1))return null;
     if(dancers.some(t=>rules.submissionTrace({dots,arrows:board},t).failure))return null;
-    if(compact){
+    if(compact&&alternatives.length){
       // For each rejection retain at least one actual collision under the
       // same assumptions. Minimize the latest step first, then trim each
       // team's required prefix while preserving every rejection.
@@ -278,7 +364,45 @@
       }
       for(const {leaf,choices} of alternatives)Object.assign(leaf,choices.filter(fits).sort((a,b)=>a.step-b.step)[0]);
     }
+    if(compact)orderChains(input,grade,board);
     return board;
+  }
+  // Recover the exact dependencies of each single-layer proof. Blanking a
+  // cell that was read before the collision stops replay at a missing arrow.
+  // Keep every nested step in place and only reorder independent single steps.
+  function orderChains(input,grade,answer){
+    const {size,dots,dancers,givens}=input,r=createWaltzRules(size);
+    const known=new Set(givens.map(([i])=>i)),active=new Set(),sorted=[];
+    for(const s of grade.path){
+      if(s.depth!==1)continue;
+      const parents=new Set();
+      for(const {dir,tree} of s.rejected){
+        const t=dancers[tree.team-1],trial=answer.slice();trial[s.cell]=dir;
+        const cells=t.points.slice(1,tree.step+1);
+        if(tree.step>=3)cells.push(...r.splitFeet(t.points[3],t.split[0]));
+        for(const [x,y] of cells){
+          const i=x+y*size;if(i===s.cell||parents.has(i))continue;
+          trial[i]=-1;
+          if(r.submissionTrace({dots,arrows:trial},t).failure?.type==='missing')parents.add(i);
+          trial[i]=answer[i];
+        }
+      }
+      s.parents=[...parents];
+    }
+    const pending=grade.path.slice();
+    while(pending.length){
+      let index=0;
+      if(!pending[0].openingRound&&pending[0].depth===1){
+        const stop=pending.findIndex(t=>t.depth>1);
+        const linked=pending.findIndex((s,i)=>(stop<0||i<stop)&&s.parents.some(c=>active.has(c))&&
+          s.parents.every(c=>known.has(c)));
+        if(linked>=0)index=linked;
+      }
+      const [s]=pending.splice(index,1);
+      if(s.openingRound||s.parents?.some(c=>active.has(c)))active.add(s.cell);
+      known.add(s.cell);sorted.push(s);
+    }
+    grade.path=sorted;
   }
   function summary(grade){
     const {counts:c,level}=grade;
@@ -301,5 +425,5 @@
     puzzle.early={...start,cells:[first.cell],joint:[]};
     return {puzzle};
   }
-  root.WaltzDifficulty={names,measure,engine,summary,attach,evidence,lastUsed,certify};
+  root.WaltzDifficulty={openingTests,names,measure,engine,summary,attach,evidence,lastUsed,certify};
 })(globalThis);

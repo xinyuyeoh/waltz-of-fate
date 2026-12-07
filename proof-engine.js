@@ -368,8 +368,26 @@
       const selected=dancers.filter(t=>pair.includes(t.id));
       requested=opening({...input,dancers:selected})?.steps;
     }
-    let start=requested>2?{accepted:[]}:twoSteps(input,given);
-    if(requested>2||(!requested&&!start.accepted.length)){
+    // Even an unrestricted proof starts with the independently verifiable
+    // two-landing deductions. Keep the same collision witnesses as the grader.
+    const early=root.WaltzDifficulty.openingTests(input)(given).path;
+    const prior=new Map(given),rules=createWaltzRules(size);
+    for(const s of early){
+      const rejected=s.rejected.map(({dir,tree})=>{
+        const arrows=Array(size*size).fill(-1);
+        for(const [i,d] of prior)arrows[i]=d;
+        arrows[s.cell]=dir;
+        const t=dancers.find(t=>t.id===tree.team);
+        const hit=rules.submissionTrace({arrows,dots},take(t,2)).failure;
+        if(!hit||hit.step!==tree.step||hit.type==='missing')throw Error('开局排除未通过复核');
+        return {values:[[s.cell,dir]],team:t.id,step:hit.step,kind:hit.kind,reason:hit.reason};
+      });
+      queue.push({direct:true,openingRound:s.openingRound,team:rejected[0].team,step:rejected[0].step,
+        cells:[s.cell],accepted:[[s.cell,s.dir]],rejected});
+      prior.set(s.cell,s.dir);
+    }
+    let start=early.length||requested>2?{accepted:[]}:twoSteps(input,given);
+    if(!early.length&&(requested>2||(!requested&&!start.accepted.length))){
       for(let steps=requested||3;steps<=5;steps++){
         queue=localSteps(input,given,pair,steps);
         if(queue.length){start=queue.shift();break;}

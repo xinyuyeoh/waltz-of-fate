@@ -496,7 +496,16 @@
     const plan=WaltzGraded.planner(p),first=plan.single(cells);
     const names=cells.length&&cells.length<=12?'公开 '+cells.map(i=>coord(p.size,i)).join('、')+'。':'';
     const hard=cells.length?'逐个暂时隐藏公开箭头，有 '+(cells.length-plan.readilyRecovered(cells))+' / '+cells.length+' 格无法靠单层推理补回。':'';
-    return names+hard+'保留全部公开箭头时，单层推理开局可确定 '+first.opening+' 格，接着逐格可累计确定 '+first.rounds.size+' / '+(p.size*p.size-cells.length)+' 个待填格。';
+    const e=first.early,help=e.direct.map(s=>{
+      const teams=WaltzDifficulty.evidence(s).pair.map(idLabel).join('、');
+      return coord(p.size,s.cell)+'（'+teams+' 号）';
+    });
+    const start='只看各队第 1 步可直接确定 '+e.one+' 格，看到第 2 步累计可直接确定 '+e.direct.length+' 格。';
+    const follow=e.path.length>e.direct.length?'沿用这些结论，仍只看前两步可推到 '+e.path.length+' 格。':'';
+    const unlocked=plan.unlocked(cells);
+    const growth=unlocked?'其中另有 '+unlocked+' 格需要用到开局结论才能靠单层推理确定。':'';
+    return start+(e.direct.length<2?'本题未达到开局直推多格的目标。':'')+(help.length?'开局可看 '+help.join('，')+'。':'')+follow+
+      '看到第 5 步，单层推理可累计确定 '+first.rounds.size+' / '+(p.size*p.size-cells.length)+' 个待填格。'+growth+names+hard;
   }
   function updatePicker(index=0){
     routeTeam.replaceChildren(...routes.map((_,i)=>new Option(`第 ${i+1} 组`,String(i))));
@@ -693,7 +702,7 @@
   settings.addEventListener('close',()=>task?.cancel());
   async function run(method,config){
     editor.inert=true;
-    report.textContent=method==='createRound'?'正在比较公开哪些箭头更容易推完全盘，并校验难度、路线和唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
+    report.textContent=method==='createRound'?'正在寻找前两步就能确定多格的编排，并校验后续推理、难度和唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
     if(method==='reduceDots')report.textContent='正在检查减点后的原路线，必要时重新编排并校验。';
     if(config.retry)report.textContent='正在重新组合编排，并给复杂推理更多核验时间。关闭窗口可取消。';
     report.scrollIntoView({block:'nearest'});

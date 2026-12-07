@@ -8,12 +8,26 @@
     if(new Set(p.dancers.map(signature)).size!==I.maxTeams)return {error:'有舞队路线完全重合。'};
     return I.verify({size:p.size,maxSteps:p.maxSteps,dots:p.dots,dancers:p.dancers,givens:cells.map(i=>[i,p.arrows[i]])},level,deadline);
   }
+  function opening(p){
+    return root.WaltzDifficulty.openingTests(p)(p.givens);
+  }
+  // Bring the witnesses on early. Renumber and re-certify so every proof,
+  // export and playback refers to the same group after the change.
+  function leadWithEvidence(p){
+    const {teams}=opening(p);
+    if(!teams.length)return p;
+    const order=new Map(teams.map((id,i)=>[id,i]));
+    const dancers=p.dancers.slice().sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
+    if(dancers.every((t,i)=>t===p.dancers[i]))return p;
+    const q=I.verify({...p,dancers},p.difficulty,Date.now()+2500).puzzle;
+    return q&&(!p.grade||q.grade)&&q.arrows.every((d,i)=>d===p.arrows[i])?q:p;
+  }
   function defaultPuzzle(){
     const options=root.WaltzLevelLayouts.filter(l=>l.size===5&&l.requiredCells.length===1);
     const layout=options.find(l=>l.level==='intro')??options.find(l=>l.level==='easy')??options.find(l=>l.level==='medium')??options[0];
     const p=S.transform(layout,0,false),result=check(p,p.requiredCells,'',Infinity);
     if(!result.puzzle)throw Error(result.error);
-    return result.puzzle;
+    return leadWithEvidence(result.puzzle);
   }
   function improve(p,deadline){
     if(p.maxSteps===5)return p;
@@ -24,6 +38,7 @@
   // fast single-assumption passes below merely order the swaps to try.
   function planner(p){
     const D=root.WaltzDifficulty,engine=D.engine({...p,givens:[]}),cache=new Map();
+    const testOpening=D.openingTests(p);
     function single(cells){
       const key=cells.slice().sort((a,b)=>a-b).join(',');
       if(cache.has(key))return cache.get(key);
@@ -41,7 +56,8 @@
           cost+=wave+D.evidence(s).steps;
         }
       }
-      const result={rounds,opening,cost};
+      const early=testOpening(cells.map(i=>[i,p.arrows[i]]));
+      const result={rounds,opening,cost,early};
       if(cache.size>2500)cache.clear();
       cache.set(key,result);
       return result;
@@ -68,22 +84,37 @@
         removable.push({i,rest,without,round:without.rounds.get(i)??Infinity});
       }
       removable.sort((a,b)=>a.round-b.round||b.without.rounds.size-a.without.rounds.size);
-      for(const {i,rest,without} of removable){
+      for(const {i,rest} of removable){
         for(const j of indices(p.arrows.length)){
           if(Date.now()>=deadline)return out;
           if(known.has(j))continue;
-          const oldRound=without.rounds.get(i)??Infinity,newRound=without.rounds.get(j)??Infinity;
-          if(newRound<oldRound&&now.rounds.has(j))continue;
+
           const next=[...rest,j],s=single(next);
           // A larger closure helps even when the selected grade requires some
           // nested assumptions. Prefer hiding a quickly recoverable old clue.
           const gain=s.rounds.size-now.rounds.size;
-          const priority=gain*100+(depth.get(j)??1)*9+
+          const priority=earlyValue(s.early)-earlyValue(now.early)+gain*100+(depth.get(j)??1)*9+
             (s.rounds.has(i)?10:0)-(s.rounds.get(i)??10)+s.opening*2-s.cost/(4*p.arrows.length);
           out.push({cells:next,priority});
         }
       }
       return out;
+    }
+    // Hold the opening cells blank and exhaust other single-layer proofs.
+    // The difference counts follow-on cells that actually need the opening.
+    function unlocked(cells){
+      const s=single(cells);
+      if(!s.early.direct.length)return 0;
+      const held=new Set(s.early.direct.map(t=>t.cell)),board=engine.initial.slice();
+      for(const i of cells)board[i]=p.arrows[i];
+      let independent=0;
+      for(;;){
+        const next=engine.deductions(board,1).filter(t=>!held.has(t.cell));
+        if(!next.length)break;
+        independent+=next.length;
+        for(const t of next)board[t.cell]=t.dir;
+      }
+      return s.rounds.size-held.size-independent;
     }
     function readilyRecovered(cells){
       let count=0;
@@ -92,17 +123,23 @@
       }
       return count;
     }
-    return {single,needed,swaps,readilyRecovered};
+    return {single,needed,swaps,readilyRecovered,unlocked};
   }
   const compare=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+  function earlyValue(e){
+    return e.direct.length*2000+e.joint*180+e.one*80+e.path.length*40-e.teams.length;
+  }
   function burden(p,plan=planner(p)){
     const cells=p.givens.map(([i])=>i),s=plan.single(cells);
     const counts=p.grade?.counts;
     const evidence=p.grade?.path.reduce((sum,step)=>sum+root.WaltzDifficulty.evidence(step).steps,0)??Infinity;
-    // With the grade fixed, minimize nested steps, then favor more usable
-    // single-layer deductions and short proofs. Keep dense floors competitive.
-    return [counts?0:1,counts?.[3]??0,counts?.[2]??0,-s.rounds.size,plan.readilyRecovered(cells),-p.dots.length,
-      -s.opening,s.cost,evidence,S.spread(p).score];
+    const e=s.early;
+    // First seek multiple independent starting cells. Within that group
+    // reward additional openings, shared evidence and further deductions.
+    const follow=plan.unlocked(cells);
+    return [-Math.min(2,e.direct.length),counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,-e.joint,
+      counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-follow,-e.path.length,-e.one,e.teams.length,
+      plan.readilyRecovered(cells),-p.dots.length,-s.opening,s.cost,evidence,S.spread(p).score];
   }
   function optimize(p,pinned,deadline){
     if(!p.givens.length||Date.now()>=deadline)return p;
@@ -144,7 +181,7 @@
       for(const i of available){
         if(Date.now()>=deadline)break;
         const after=plan.single([...cells,i]);
-        const score=after.rounds.size*100+(before.rounds.get(i)??p.size**2)+after.opening*2-after.cost/(4*p.size**2);
+        const score=earlyValue(after.early)+after.rounds.size*100+(before.rounds.get(i)??p.size**2)+after.opening*2-after.cost/(4*p.size**2);
         if(score>best){best=score;pick=i;}
       }
       cells.push(pick);
@@ -160,16 +197,28 @@
       return {error:'暂未找到符合盘面尺寸和步数上限的自动编排。'+(Number.isFinite(min)?'当前该尺寸的候选编排至少需要 '+min+' 步。':'')+'也可手动编排并校验。原题已保留。'};
     }
     const key=a=>a.slice().sort((a,b)=>a-b).join(','),previous=key(avoid??[]);
-    const options=[];
+    const options=[],starts=new Map();
     for(const l of layouts)for(let k=0;k<8;k++){
       const p=S.transform(l,k%4,k>=4);p.maxSteps=maxSteps;
       if(clueCount&&centerDir!==undefined&&p.arrows[center]!==centerDir)continue;
       const base=[...new Set([...fixed,...p.requiredCells])];
       const exact=p.requiredCells.length===clueCount&&(!clueCount||base.length===clueCount);
       const score=(l.balanced?-1:0)+(!difficulty&&l.level==='free'?25:0)+(difficulty&&l.level!==difficulty?50:0)+(exact?0:5)+Math.abs(p.requiredCells.length-clueCount)+(key(p.dots)===previous?100:0);
-      options.push({p,base,score,layout:l,level:l.level,required:p.requiredCells});
+      // Reflections preserve evidence unless a fixed central cell changes
+      // which clues are public (possible on even boards).
+      const cacheKey=fixed.length&&size%2===0?null:l;
+      let start=starts.get(cacheKey);
+      if(start===undefined){
+        const shown=base.slice(0,clueCount).map(i=>[i,p.arrows[i]]);
+        start=earlyValue(opening({...p,givens:shown}));
+        if(cacheKey)starts.set(cacheKey,start);
+      }
+      options.push({p,base,score,start,layout:l,level:l.level,required:p.requiredCells});
     }
-    S.shuffle(options).sort((a,b)=>a.score-b.score||b.p.dots.length-a.p.dots.length);
+    // Within the same grade, also try layouts with fewer mandatory clues:
+    // spare public slots can create a better opening on those floors.
+    const order=o=>o.score-(o.base.length<=clueCount&&o.start>=4000?9:0);
+    S.shuffle(options).sort((a,b)=>order(a)-order(b)||b.start-a.start||b.p.dots.length-a.p.dots.length);
     const deadline=Date.now()+(retry?14000:6500);
     // A board with cells never triggered in the prefix needs those cells given.
     // Exclude such candidates before expensive grading.
@@ -188,10 +237,11 @@
       for(const {p,base,must,layout} of possible){
         if(Date.now()>=compareUntil||qualified.length>=7)break;
         // Sample different choreographies before comparing rotated copies.
-        if(qualified.length&&tried.has(layout))continue;
+        if(tried.has(layout))continue;
         const cells=fill(p,[...must,...S.shuffle(base.slice())],clueCount,Math.min(compareUntil,Date.now()+80));
         const candidate={...p,dancers:p.dancers.map(t=>({...t}))};
         S.shuffle(candidate.dancers);
+        if(base.length===clueCount&&!fixed.length)tried.add(layout);
         const result=check(candidate,cells,difficulty,compareUntil);
         if(result.puzzle){
           if(!qualified.length)compareUntil=Math.min(deadline,Date.now()+1200);
@@ -209,23 +259,23 @@
         row.p=optimize(row.p,fixed[0],end);
         row.score=burden(row.p);
       }
-      return {puzzle:improve(ranked.sort(rank)[0].p,Date.now()+1200)};
+      return {puzzle:leadWithEvidence(improve(ranked.sort(rank)[0].p,Date.now()+1200))};
     }
     const failure={error:'本次未找到同时满足当前设置、每格最多 5 组和前 5 步唯一解的题。当前题目已保留。',retry:true};
     // Never change the requested settings silently. Offer a verified alternative.
     const until=Date.now()+3500;
-    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&(!fixed.length||o.required.includes(center))&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount));
+    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&(!fixed.length||o.required.includes(center))&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount)||b.start-a.start);
     for(const {p,required} of alternatives){
       if(Date.now()>=until)break;
       const result=check(p,required,difficulty,until);
       if(result.puzzle){
         const dense=root.WaltzDots.dense(result.puzzle,Date.now()+(size>9?1800:550));
-        failure.alternative=improve(optimize(dense,fixed[0],Date.now()+1300),Date.now()+800);
+        failure.alternative=leadWithEvidence(improve(optimize(dense,fixed[0],Date.now()+1300),Date.now()+800));
         failure.error+=' 同尺寸、同难度设置下，已验证一题公开 '+required.length+' 格的备选题。';
         break;
       }
     }
     return failure;
   }
-  root.WaltzGraded={generate,defaultPuzzle,planner,burden,optimize,fill};
+  root.WaltzGraded={generate,defaultPuzzle,opening,planner,burden,optimize,fill};
 })(globalThis);
