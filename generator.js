@@ -1,6 +1,6 @@
 (function(root){
   const minSize=5,maxSize=16;
-  const maxTeams=20,maxVisitors=5,minSteps=5,maxSteps=10,proofSteps=6,ruleVersion=19;
+  const maxTeams=20,maxVisitors=5,minSteps=5,maxSteps=10,proofSteps=5,ruleVersion=20;
   // For an even board, disclose the upper-left of the four central cells.
   const centerIndex=size=>Math.floor((size-1)/2)*(size+1);
   const maxClues=size=>size*size-1;
@@ -45,11 +45,18 @@
     }
     return '';
   }
-  // The starting square and split/return gestures do not count as travel.
-  function lengthError(points,id){
+  // Index zero is outside. Each on-board landing counts, including entry.
+  const validLimit=n=>Number.isSafeInteger(n)&&n>=minSteps;
+  function withEntry(size,cells,dots){
+    if(!cells.length)return [];
+    const r=createWaltzRules(size),p=cells[0],d=r.ports(p,new Set(dots))[0]??r.ports(p)[0];
+    return [d===undefined?[-1,-1]:r.outside(p,d),...cells];
+  }
+  function lengthError(points,id,maxSteps=10){
+    if(!validLimit(maxSteps))return '舞步上限须为至少 5 的整数。';
     const count=Array.isArray(points)?Math.max(0,points.length-1):0;
     if(count>maxSteps)return `第 ${id} 组目前 ${count} 步，每队最多走 ${maxSteps} 步。`;
-    if(count<minSteps)return `第 ${id} 组目前 ${count} 步，每队至少走 ${minSteps} 步，还需 ${minSteps-count} 步。起点和双分点地不计步。`;
+    if(count<minSteps)return `第 ${id} 组目前 ${count} 步，每队至少走 ${minSteps} 步，还需 ${minSteps-count} 步。踏入边缘格计第 1 步，双分点地不另计步。`;
     return '';
   }
   // Count teams, not contacts. The start, every landing and both feet
@@ -93,9 +100,10 @@
 
     for(const [index,points] of routes.entries()){
       const id=index+1;
-      const length=points.length<minSteps+1||points.length>proofSteps+1?'每队须提供 5 或 6 步推理路线。':'';
+      const length=points.length<minSteps+1||points.length>proofSteps+1?'每队须提供 5 步推理路线。':'';
       if(length)return {error:length,code:'length'};
-      if(!points.every(inside))return {error:`第 ${id} 组有格子超出盘面。`};
+      if(!createWaltzRules(size).isEntry(points))return {error:`第 ${id} 组须从盘外踏入边缘格。`};
+      if(!points.slice(1).every(inside))return {error:`第 ${id} 组有格子超出盘面。`};
       const pacing=pacingError(points);
       if(pacing)return {error:`第 ${id} 组${pacing}`,code:'pacing'};
       const moves=[],split=[],triggers=[];
@@ -122,7 +130,7 @@
     // The final landing and split still constrain their arrows through sweep safety.
     const observed=new Set(dancers.flatMap(team=>team.triggers.flat()));
     for(const c of known.keys())observed.add(c);
-    if(observed.size!==size*size)return {error:`有 ${size*size-observed.size} 个待填格未在前 6 步触发。`,code:'coverage',
+    if(observed.size!==size*size)return {error:`有 ${size*size-observed.size} 个待填格未在前 5 步触发。`,code:'coverage',
       missing:Array.from({length:size*size},(_,i)=>i).filter(i=>!observed.has(i))};
 
     const boards=new Map([[0,initial]]);
@@ -308,7 +316,7 @@
   }
   // Make the boundary structural. Even the crossing from step six to seven
   // is absent from the solver, grader, counterexamples and proof renderer.
-  function observed(t){
+  function observed({exitDir,...t}){
     return {...t,points:t.points.slice(0,proofSteps+1),moves:t.moves.slice(0,proofSteps),
       split:t.split.slice(0,Math.floor(proofSteps/3))};
   }
@@ -316,15 +324,17 @@
   function opening(size,dots,dancers,clues){
     return root.WaltzProof.opening({size,dots,dancers:dancers.map(observed),givens:asPairs(size,clues)});
   }
-  function prepare(size,routes,splits){
+  function prepare(size,routes,splits,maxSteps=10){
     if(!validSize(size))return {error:'请检查盘面边长。'};
     if(routes?.length!==maxTeams)return {error:'请为全部 20 组舞者编排路线。'};
     const rules=createWaltzRules(size),inside=p=>Array.isArray(p)&&p.length===2&&p.every(v=>Number.isInteger(v)&&v>=0&&v<size);
     const dancers=[];
     for(const [i,points] of routes.entries()){
-      const id=i+1,error=lengthError(points,id);
+      const id=i+1,error=lengthError(points,id,maxSteps);
+      if(!error&&!rules.ports(points.at(-1)).length)return {error:`第 ${id} 组最后一步必须落在边缘格。`};
       if(error)return {error,code:'length'};
-      if(!points.every(inside))return {error:'第 '+id+' 组路线越界。'};
+      if(!createWaltzRules(size).isEntry(points))return {error:`第 ${id} 组须从盘外踏入边缘格。`};
+      if(!points.slice(1).every(inside))return {error:'第 '+id+' 组路线越界。'};
       const pacing=pacingError(points);
       if(pacing)return {error:'第 '+id+' 组'+pacing,code:'pacing'};
       const moves=[],split=[];
@@ -349,8 +359,12 @@
   function replay(size,dots,dancers,arrows){
     const rules=createWaltzRules(size);
     for(const t of dancers){
-      const hit=rules.submissionTrace({dots,arrows},t).failure;
+      const trace=rules.submissionTrace({dots,arrows},{...t,exitDir:undefined}),hit=trace.failure;
+      if(trace.error)return {error:trace.error};
       if(hit)return {error:'第 '+t.id+' 组第 '+hit.step+' 步违规。'+hit.reason+'。',code:'performance',team:t.id,step:hit.step};
+      const last=trace.steps.at(-1);
+      t.exitDir=rules.ports(t.points.at(-1),new Set((last.split??last.land).dots))[0];
+      if(t.exitDir===undefined)return {code:'performance',error:'第 '+t.id+' 组离场时边界被激光挡住，请更换最后的落脚格。'};
     }
     return null;
   }
@@ -358,24 +372,19 @@
     const p=observations(input);
     return solve(p.size,p.dancers.map(t=>t.points),p.dots,deadline,p.dancers.map(t=>t.split),p.givens,proof);
   }
-  // Public validation supports both complete dances and isolated six-step
-  // observations used by the explanation engine. Never solve against a tail.
+  // Full dances also need a legal exit. A proof prefix ends before that exit.
   function validate(size,routes,dots,deadline=Date.now()+validationMs,splits,clues,proof){
     const pairs=asPairs(size,clues);
-    if(routes?.every(t=>t.length<=proofSteps+1))return solve(size,routes,dots,deadline,splits,pairs,proof);
-    const full=prepare(size,routes,splits);if(full.error)return full;
+    const full=prepare(size,routes,splits,Number.MAX_SAFE_INTEGER);if(full.error)return full;
     const answer=solveObserved({size,dots,dancers:full.dancers,givens:pairs},deadline,proof);
     if(answer.error)return answer;
     return replay(size,dots,full.dancers,answer.arrows)||{arrows:answer.arrows,dancers:full.dancers};
   }
   function verify(input,difficulty='',deadline=Date.now()+8000){
-    const {size,dots,dancers,givens:pairs}=input;
-    if(dancers?.length!==maxTeams)return {error:'请设置 20 组舞者。'};
-    for(const t of dancers){
-      const error=lengthError(t.points,t.id);
-      if(error)return {error,code:'length'};
-    }
-    const load=traffic(size,dancers);if(load.error)return load;
+    const {size,dots,givens:pairs,maxSteps=10}=input;
+    const full=prepare(size,input.dancers?.map(t=>t.points),input.dancers?.map(t=>t.split),maxSteps);
+    if(full.error)return full;
+    const {dancers}=full;
     if(!Array.isArray(dots)||!validDotCount(size,dots.length)||new Set(dots).size!==dots.length||
        dots.some(i=>!Number.isInteger(i)||i<0||i>=(size+1)**2))return {error:'请检查初始红点。'};
     if(!Array.isArray(pairs)||!validCount(size,pairs.length)||pairs.some(p=>!Array.isArray(p)||p.length!==2||
@@ -383,43 +392,45 @@
       return {error:'请检查公开箭头。'};
     const short=observations({size,dots,dancers,givens:pairs}),D=root.WaltzDifficulty;
     const grade=D.measure(short,{target:difficulty,deadline:Math.min(deadline,Date.now()+(difficulty?4500:550))});
-    const puzzle={size,dots,dancers,givens:pairs,difficulty,inference:true,starts:[],goal:[-1,-1],ruleVersion,proofSteps};
+    const puzzle={size,dots,dancers,givens:pairs,difficulty,inference:true,starts:[],goal:[-1,-1],ruleVersion,proofSteps,maxSteps};
     if(grade.path){
-      if(difficulty&&grade.level!==difficulty)return {code:'level',error:'仅看前 6 步，实测为「'+D.summary(grade)+'」，不符合所选难度。'};
+      if(difficulty&&grade.level!==difficulty)return {code:'level',error:'仅看前 5 步，实测为「'+D.summary(grade)+'」，不符合所选难度。'};
       puzzle.arrows=D.certify(short,grade,true);
-      if(!puzzle.arrows||!D.certify(short,grade))return {code:'proof',error:'前 6 步的排除过程未通过独立碰撞复核。'};
+      if(!puzzle.arrows||!D.certify(short,grade))return {code:'proof',error:'前 5 步的排除过程未通过独立碰撞复核。'};
       const attached=D.attach(puzzle,grade.level,grade);
       if(attached.error)return attached;
     }else{
-      if(difficulty)return {code:'depth',error:'仅看每队前 6 步无法确认所选难度。'+grade.error};
+      if(difficulty)return {code:'depth',error:'仅看每队前 5 步无法确认所选难度。'+grade.error};
       const solved=solveObserved(short,deadline);
-      if(solved.error)return {...solved,error:'仅看每队前 6 步，'+solved.error};
+      if(solved.error)return {...solved,error:'仅看每队前 5 步，'+solved.error};
       puzzle.arrows=solved.arrows;
       puzzle.early=opening(size,dots,short.dancers,pairs)??{pair:[],steps:proofSteps,cells:[],joint:[]};
       try{
         root.WaltzProof.explain({...short,pair:puzzle.early.pair,steps:puzzle.early.steps});
-      }catch{return {code:'proof',error:'前 6 步未通过完整推理复核。'};}
+      }catch{return {code:'proof',error:'前 5 步未通过完整推理复核。'};}
     }
     // No later observation can select between multiple solutions. Only after
     // uniqueness is established do we check the entire performance for safety.
     return replay(size,dots,dancers,puzzle.arrows)||{puzzle};
   }
-  function build({size,routes,initialDots,observedSplits,centerDir,givens:exact,clueCount=exact?.length??1,preferred,teamCount=maxTeams,previousDots,preferredGivens,difficulty=''}){
+  function build({size,routes,maxSteps=10,routesAreCells=false,initialDots,observedSplits,centerDir,givens:exact,clueCount=exact?.length??1,preferred,teamCount=maxTeams,previousDots,preferredGivens,difficulty=''}){
     if(teamCount!==maxTeams)return {error:'本版固定为 20 组舞者。'};
-    const full=prepare(size,routes,observedSplits);if(full.error)return full;
+    const prepareFor=dots=>prepare(size,routesAreCells?routes.map(t=>withEntry(size,t,dots)):routes,observedSplits,maxSteps);
+    const full=prepareFor(initialDots);if(full.error)return full;
     if(!validCount(size,clueCount)||exact&&exact.length!==clueCount)return {error:'请检查公开箭头数量。'};
-    const dancers=full.dancers,deadline=Date.now()+9000;
+    const deadline=Date.now()+9000;
     function attempt(dots){
-      if(exact)return verify({size,dots,dancers,givens:exact},difficulty,deadline);
+      const {dancers}=initialDots?full:prepareFor(dots);
+      if(exact)return verify({size,maxSteps,dots,dancers,givens:exact},difficulty,deadline);
       if(preferredGivens&&initialDots){
-        const kept=verify({size,dots,dancers,givens:preferredGivens},difficulty,deadline);
+        const kept=verify({size,maxSteps,dots,dancers,givens:preferredGivens},difficulty,deadline);
         if(kept.puzzle||kept.code==='performance')return kept;
       }
       let last;
       for(const d of !clueCount?[undefined]:centerDir===undefined?turns:[centerDir]){
         const pairs=asPairs(size,d);
         while(Date.now()<deadline){
-          const short={size,dots,dancers,givens:pairs};
+          const short={size,maxSteps,dots,dancers,givens:pairs};
           const solved=solveObserved(short,Math.min(deadline,Date.now()+1800));
           if(solved.code==='multiple'&&pairs.length<clueCount){
             const [a,b]=solved.alternatives,c=a.findIndex((v,i)=>v!==b[i]);
@@ -431,7 +442,7 @@
               for(const c of missing)pairs.push([c,preferred[c]]);continue;
             }
           }
-          if(solved.error){last={...solved,error:'仅看每队前 6 步，'+solved.error};break;}
+          if(solved.error){last={...solved,error:'仅看每队前 5 步，'+solved.error};break;}
           const fixed=new Map(pairs);
           for(const c of shuffle(solved.arrows.map((_,i)=>i))){
             if(pairs.length===clueCount)break;
@@ -450,19 +461,20 @@
       if(i%3===2&&preferred){
         for(const c of shuffle(slots)){
           dots.add(c);
-          if(replay(size,[...dots],dancers,preferred))dots.delete(c);
+          if(replay(size,[...dots],prepareFor(dots).dancers,preferred))dots.delete(c);
         }
       }else for(const c of shuffle(slots).slice(0,1+i%4))dots.has(c)?dots.delete(c):dots.add(c);
       const r=attempt([...dots]);if(r.puzzle)return r;
     }
-    return {error:'未找到适合这些路线的红点。请检查前 6 步能否独立推完全盘。'};
+    return {error:'未找到适合这些路线的红点。请检查前 5 步能否独立推完全盘。'};
   }
-  function createRound({size=5,teamCount=maxTeams,centerDir,clueCount=1,avoid,difficulty='',retry}={}){
+  function createRound({size=5,maxSteps=10,teamCount=maxTeams,centerDir,clueCount=1,avoid,difficulty='',retry}={}){
+    if(!validLimit(maxSteps))return {error:"舞步上限须为至少 5 的整数。"};
     if(!validSize(size)||!validCount(size,clueCount)||teamCount!==maxTeams||
        clueCount&&centerDir!==undefined&&!turns.includes(centerDir))return {error:'请检查盘面和公开箭头。本版固定 20 组舞者。'};
-    return root.WaltzGraded.generate({size,centerDir,clueCount,avoid,difficulty,retry});
+    return root.WaltzGraded.generate({size,maxSteps,centerDir,clueCount,avoid,difficulty,retry});
   }
   const generate=config=>createRound(config).puzzle??null;
   const defaultPuzzle=()=>root.WaltzGraded.defaultPuzzle();
-  root.WaltzInference={generate,createRound,build,validate,verify,prepare,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,maxVisitors,traffic,minSteps,maxSteps,proofSteps,observed,observations,travel,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(observations(input))};
+  root.WaltzInference={validatePrefix:solve,reduceDots:config=>root.WaltzDots.reduce(config),withEntry,generate,createRound,build,validate,verify,prepare,splitFor,defaultPuzzle,ruleVersion,centerIndex,givens,maxClues,maxTeams,maxVisitors,traffic,minSteps,maxSteps,proofSteps,observed,observations,travel,lengthError,opening,pacingError,explain:input=>root.WaltzProof.explain(observations(input))};
 })(globalThis);

@@ -9,7 +9,7 @@
   const perRow=6,orderTop=1174,rowHeight=66;
   const stepKind=(i,count)=>i===0?'start':i===count-1?'end':'walk';
   const coordinate=([x,y])=>String.fromCharCode(65+x)+(y+1);
-  let size,teams,draft,busy=false;
+  let size,teams,draft,limit,busy=false;
   function describe(n,{id,points,split}){
     const {splitFeet}=createWaltzRules(n);
     const visits=new Map(),branches=[];
@@ -19,8 +19,9 @@
       if(!visits.has(key))visits.set(key,{p,marks:[]});
       visits.get(key).marks.push({step,kind});
     };
-    points.forEach((p,i)=>{
-      add(p,i,stepKind(i,points.length));
+    points.slice(1).forEach((p,index)=>{
+      const i=index+1;
+      add(p,i,stepKind(index,points.length-1));
       if(!i||i%3)return;
       const axis=split[i/3-1];
       const feet=axis>=0&&axis<4?splitFeet(p,axis):[];
@@ -30,8 +31,8 @@
       }
       for(const foot of feet){branches.push([p,foot]);add(foot,i,'tap');}
     });
-    if(!points.length)error='这组舞队还没有路线。';
-    return {id,points,visits,branches,error};
+    if(points.length<2)error='这组舞队还没有路线。';
+    return {id,points:points.slice(1),visits,branches,error};
   }
 
   // Draw each visit separately, including a return to the starting tile.
@@ -65,7 +66,7 @@
     }
     if(header){
       text(pad(team.id)+' 号舞队',58,72,48,ink,'left',750);
-      if(labels)text(`${size} × ${size}    /    ${team.points.length-1} 步    /    ${team.branches.length/2} 次双分点地`,940,75,26,'#475e75','right',500);
+      if(labels)text(`${size} × ${size}    /    ${team.points.length} 步    /    ${team.branches.length/2} 次双分点地`,940,75,26,'#475e75','right',500);
     }
     for(let i=0;i<=size;i++){
       const x=left+i*cell,y=top+i*cell;
@@ -123,7 +124,7 @@
     }
     if(labels){
       const y=top+grid+60;
-      disc(114,y,14,green);text('起点 0',140,y,25,ink,'left');
+      disc(114,y,14,green);text('入场 1',140,y,25,ink,'left');
       disc(267,y,14,dark);text('按序落脚',293,y,25,ink,'left');
       disc(459,y,14,purple);text('终点',485,y,25,ink,'left');
       tapMark(610,y,13);text('同号双分点地，随后收回',636,y,25,ink,'left');
@@ -134,7 +135,7 @@
         const col=i%perRow,x=94+col*152;
         const cy=orderTop+rowHeight*(Math.floor(i/perRow)+.5);
         disc(x,cy,23,colors[stepKind(i,team.points.length)]);
-        text(i,x,cy+1,String(i).length>2?19:24,'white');
+        text(i+1,x,cy+1,String(i+1).length>2?19:24,'white');
         text(coordinate(p),x+34,cy+1,27,ink,'left');
         if(col<perRow-1&&i+1<team.points.length){
           line([x+98,cy-8],[x+106,cy],4,'#73869a');
@@ -181,10 +182,11 @@
     const skipped=teams.filter(t=>t.error).map(t=>pad(t.id));
     get('export-hint').textContent=(draft?'当前出题草稿':'当前题目')+` · ${size} × ${size} · 可导出 ${valid.length} 组。图中不含答案箭头、红点和激光。`+
       (skipped.length?' 批量导出会跳过未完成的 '+skipped.join('、')+' 号。':'');
-    const unfinished=draft&&root.WaltzInference.lengthError(team.points,team.id);
+    const unfinished=draft&&root.WaltzInference.lengthError([null,...team.points],team.id,limit);
     message(team.error||(unfinished?'仅供草稿预览和导出。'+unfinished:''),!!team.error);controls();
   }
-  function open(n,dancers,id,isDraft){
+  function open(n,dancers,id,isDraft,maxSteps){
+    limit=maxSteps;
     if(busy)return;
     size=n;draft=isDraft;teams=dancers.map(team=>describe(n,team));
     picker.replaceChildren(...teams.map(t=>new Option(pad(t.id)+' 号舞队',String(t.id))));

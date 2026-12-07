@@ -57,7 +57,7 @@
         total=[total[0]+delta[0],total[1]+delta[1]];
         const end=next?`平移后，通往 ${name(next)} 的边畅通。`:'本队推理到这里结束。';
         const intro=split?`从 ${name(to)} 向 ${cells.map(name).join(' 和 ')} 伸腿，途中没有碰到红点或激光。两格同时触发，平移时两腿保持伸展。`:
-          `${name(from)} 与 ${name(to)} 的公共边没有激光，可以跨过。落脚后只触发 ${name(to)} 的箭头。`;
+          `${i===1?"盘外":name(from)} 与 ${name(to)} 的公共边没有激光，可以跨过。落脚后只触发 ${name(to)} 的箭头。`;
         const outcome=split?`平移期间没有扫到中间格、点地格或伸出的腿。两人收回到 ${name(to)}，不再触发该格。${end}`:
           `平移期间没有扫到 ${name(to)} 的舞者。${axis!==undefined?'接下来可以沿指定方向伸腿点地。':end}`;
         notes.push({step:i,split,from,to,cells,actual,intro,outcome,possible,rejected,
@@ -129,7 +129,7 @@
   function card(size,action,given){
     const {step,split,from,to,cells,actual,intro,outcome,possible,rejected,delta,total}=action;
     const entry=node('details','mn-action');
-    const title=split?`双分点地 · ${cells.map(name).join(' 和 ')}`:`合步 · ${name(from)} → ${name(to)}`;
+    const title=split?`双分点地 · ${cells.map(name).join(' 和 ')}`:`合步 · ${step===1?"盘外":name(from)} → ${name(to)}`;
     const summary=node('summary','',`第 ${step} 步　${title}`);
     const answer=cells.map((c,i)=>name(c)+' '+glyph[actual[i]]).join('、');
     summary.append(node('span','mn-answer',answer));
@@ -159,11 +159,11 @@
   }
   function mount(container,puzzle){
     const root=node('section','mn-root'),given=new Map(WaltzInference.givens(puzzle));
-    root.append(node('p','mn-intro','这里只复盘每队前 6 步，完整舞步请看答案演示。每队都从初始激光出发，越界的红点从另一侧回到盘面。'));
+    root.append(node('p','mn-intro','这里只复盘每队前 5 步，完整舞步请看答案演示。每队都从初始激光出发，越界的红点从另一侧回到盘面。'));
     root.append(node('p','mn-subtle',(given.size?'金色箭头由题目给出，始终固定。':'')+'每一步沿用本队此前触发过的标准箭头，只检查当前动作是否安全、接下来能否跨格或伸腿。保留的方向仍需结合全盘核对。'));
     const controls=node('div','mn-controls'),label=node('label','','选择舞队 ');
     const select=node('select','mn-team');
-    for(const team of puzzle.dancers)select.add(new Option(pad(team.id)+' 号 · 前 '+Math.min(6,team.moves.length)+' 步 / 共 '+team.moves.length+' 步',String(team.id)));
+    for(const team of puzzle.dancers)select.add(new Option(pad(team.id)+' 号 · 前 '+Math.min(WaltzInference.proofSteps,team.moves.length)+' 步 / 共 '+team.moves.length+' 步',String(team.id)));
     label.append(select);
     const toggle=node('button','quiet','全部展开');toggle.type='button';
     controls.append(label,toggle);
@@ -174,7 +174,7 @@
     }
     function render(){
       const team=WaltzInference.observed(puzzle.dancers.find(t=>String(t.id)===select.value));
-      route.textContent='起点 '+team.points.map(name).join(' → ')+'。蓝格为落脚位置，橙格为点地位置。';
+      route.textContent='盘外 → '+team.points.slice(1).map(name).join(' → ')+'。蓝格为落脚位置，橙格为点地位置。';
       const cards=describe(puzzle,team).map(action=>card(puzzle.size,action,given));
       list.replaceChildren(...cards);
       if(cards.length)cards[0].open=true;

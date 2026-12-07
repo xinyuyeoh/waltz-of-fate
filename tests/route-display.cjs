@@ -23,7 +23,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
   await click('settings-button');
   const crowded=await p.evaluate(()=>{
     const q=WaltzInference.defaultPuzzle(),cells=WaltzInference.traffic(q.size,q.dancers).cells;
-    const index=cells.findIndex(s=>s.size===5);
+    const index=cells.findIndex((s,i)=>s.size===5&&(i<5||i>=20||i%5===0||i%5===4));
     const team=q.dancers.find(t=>!cells[index].has(t.id));
     return {index,id:team.id};
   });

@@ -30,6 +30,14 @@ function createWaltzRules(N=10) {
     return hasLaser(dots,[x,y],[x,y+1]);
   }
 
+  const outside=(p,d)=>p.map((v,j)=>v+deltas[d][j]);
+  function ports(p,dots=new Set()){
+    return inside(p)?[0,1,2,3].filter(d=>!inside(outside(p,d))&&!blocked(dots,p,d)):[];
+  }
+  function isEntry([from,to]){
+    return Array.isArray(from)&&from.length===2&&Array.isArray(to)&&ports(to).some(d=>equal(from,outside(to,d)));
+  }
+
   function dotDelta(_x,_y,direction) {
     return deltas[direction];
   }
@@ -219,6 +227,17 @@ function createWaltzRules(N=10) {
         if(split.failure)return fail(entry.split,split.failure);
       }
     }
+    if(hasArrow(team.exitDir)){
+      from=position;
+      position=outside(from,team.exitDir);
+      const exit=event(steps.length,'exit');
+      steps.at(-1).exit=exit;
+      if(!ports(from,dots).includes(team.exitDir)){
+        const reason=label(from)+' 离场边界有激光，不能穿过';
+        if(!submission)return {error:reason};
+        return fail(exit,{type:'blocked',...crossing(from,position),reason});
+      }
+    }
     return submission?{initial,steps,failure:null}:{initial,steps};
   }
 
@@ -322,7 +341,7 @@ function createWaltzRules(N=10) {
     return new Set(matches.map(match=>match.b)).size===second.length?matches:null;
   }
 
-  return {N,lattice,deltas,splits,key,blocked,dotDelta,shift,sweepsLanding,route,check,land,splitBlock,splitFeet,splitSweep,pointSplit,soloTrace,submissionTrace,footprintCells,uniquePairs,laserKey,laserEnds,finalPattern,judgeAnswer};
+  return {ports,outside,isEntry,N,lattice,deltas,splits,key,blocked,dotDelta,shift,sweepsLanding,route,check,land,splitBlock,splitFeet,splitSweep,pointSplit,soloTrace,submissionTrace,footprintCells,uniquePairs,laserKey,laserEnds,finalPattern,judgeAnswer};
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports=createWaltzRules();

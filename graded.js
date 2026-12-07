@@ -4,11 +4,9 @@
   const I=root.WaltzInference,S=root.WaltzShort;
   const indices=n=>Array.from({length:n},(_,i)=>i);
   function check(p,cells,level,deadline){
-    const signature=t=>[t.points.join('/'),t.points.slice().reverse().join('/')].sort()[0];
+    const signature=t=>[t.points.slice(1).join('/'),t.points.slice(1).reverse().join('/')].sort()[0];
     if(new Set(p.dancers.map(signature)).size!==I.maxTeams)return {error:'有舞队路线完全重合。'};
-    const full=I.prepare(p.size,p.dancers.map(t=>t.points),p.dancers.map(t=>t.split));
-    if(full.error)return full;
-    return I.verify({size:p.size,dots:p.dots,dancers:full.dancers,givens:cells.map(i=>[i,p.arrows[i]])},level,deadline);
+    return I.verify({size:p.size,maxSteps:p.maxSteps,dots:p.dots,dancers:p.dancers,givens:cells.map(i=>[i,p.arrows[i]])},level,deadline);
   }
   function defaultPuzzle(){
     const options=root.WaltzLevelLayouts.filter(l=>l.size===5&&l.requiredCells.length===1);
@@ -17,35 +15,28 @@
     if(!result.puzzle)throw Error(result.error);
     return result.puzzle;
   }
-  // Always retain a certified fallback. Changing even one unused early
-  // move can change the difficulty, so regrade each improved choreography.
   function improve(p,deadline){
-    let best=p,score=S.spread(p).score;
-    for(const limits of [null,p.grade&&root.WaltzDifficulty.lastUsed(p.grade)]){
-      if(Date.now()>=deadline)break;
-      const next=S.diversify(best,limits,deadline);
-      if(S.spread(next).score>=score)continue;
-      const result=check(next,p.givens.map(([i])=>i),p.difficulty,deadline);
-      if(!result.puzzle)continue;
-      const cost=S.spread(result.puzzle).score;
-      if(cost<score){best=result.puzzle;score=cost;}
-    }
-    return best;
+    if(p.maxSteps===5)return p;
+    const next=S.extend(p,deadline);
+    return check(next,p.givens.map(([i])=>i),p.difficulty,deadline+1800).puzzle??p;
   }
-  function generate({size,centerDir,clueCount,avoid,difficulty,retry}){
-    const center=I.centerIndex(size),all=indices(size*size),layouts=root.WaltzLevelLayouts.filter(l=>l.size===size);
-    if(!layouts.length)return {error:'暂未找到这个尺寸的自动编排，可手动编排并校验。原题已保留。'};
+  function generate({size,maxSteps,centerDir,clueCount,avoid,difficulty,retry}){
+    const center=I.centerIndex(size),all=indices(size*size),layouts=root.WaltzLevelLayouts.filter(l=>l.size===size&&l.routes.every(t=>t[1].length<=maxSteps));
+    if(!layouts.length){
+      const min=Math.min(...root.WaltzLevelLayouts.filter(l=>l.size===size).map(l=>Math.max(...l.routes.map(t=>t[1].length))));
+      return {error:'暂未找到符合盘面尺寸和步数上限的自动编排。'+(Number.isFinite(min)?'当前该尺寸的候选编排至少需要 '+min+' 步。':'')+'也可手动编排并校验。原题已保留。'};
+    }
     const key=a=>a.slice().sort((a,b)=>a-b).join(','),previous=key(avoid??[]);
     const options=[];
     for(const l of layouts)for(let k=0;k<8;k++){
-      const p=S.transform(l,k%4,k>=4);
+      const p=S.transform(l,k%4,k>=4);p.maxSteps=maxSteps;
       if(clueCount&&centerDir!==undefined&&p.arrows[center]!==centerDir)continue;
       const base=[...new Set([center,...p.requiredCells])];
       const exact=p.requiredCells.length===clueCount&&(!clueCount||base.length===clueCount);
       const score=(l.balanced?-1:0)+(!difficulty&&l.level==='free'?25:0)+(difficulty&&l.level!==difficulty?50:0)+(exact?0:5)+Math.abs(p.requiredCells.length-clueCount)+(key(p.dots)===previous?100:0);
       options.push({p,base,score,layout:l,level:l.level,required:p.requiredCells});
     }
-    S.shuffle(options).sort((a,b)=>a.score-b.score);
+    S.shuffle(options).sort((a,b)=>a.score-b.score||b.p.dots.length-a.p.dots.length);
     const deadline=Date.now()+(retry?14000:6500);
     // A board with cells never triggered in the prefix needs those cells given.
     // Exclude such candidates before expensive grading.
@@ -76,21 +67,19 @@
       }
     }
     if(qualified.length){
-      const rank=(a,b)=>S.spread(a).score-S.spread(b).score;
-      const until=Date.now()+1800;
-      const finalists=qualified.sort(rank).slice(0,4).map(p=>improve(p,until));
-      return {puzzle:finalists.sort(rank)[0]};
+      const rank=(a,b)=>b.dots.length-a.dots.length||S.spread(a).score-S.spread(b).score;
+      const finalists=qualified.sort(rank).map(p=>root.WaltzDots.dense(p,Date.now()+(size>9?1800:550)));
+      return {puzzle:improve(finalists.sort(rank)[0],Date.now()+1200)};
     }
-    const failure={error:'本次未找到同时满足当前设置、每格最多 5 组和前 6 步唯一解的题。当前题目已保留。',retry:true};
+    const failure={error:'本次未找到同时满足当前设置、每格最多 5 组和前 5 步唯一解的题。当前题目已保留。',retry:true};
     // Never change the requested settings silently. Offer a verified alternative.
     const until=Date.now()+3500;
-    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&o.required.length&&
-      o.required.includes(center)&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount));
+    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&(!o.required.length||o.required.includes(center))&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount));
     for(const {p,required} of alternatives){
       if(Date.now()>=until)break;
       const result=check(p,required,difficulty,until);
       if(result.puzzle){
-        failure.alternative=improve(result.puzzle,Date.now()+800);
+        failure.alternative=improve(root.WaltzDots.dense(result.puzzle,Date.now()+(size>9?1800:550)),Date.now()+800);
         failure.error+=' 同尺寸、同难度设置下，已验证一题公开 '+required.length+' 格的备选题。';
         break;
       }

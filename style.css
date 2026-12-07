@@ -240,3 +240,15 @@ button.arrow-cell:hover:not(:disabled){background:#2b4864}
 #map-floor{display:block;aspect-ratio:1;height:auto;max-width:none}
 
 .route-cell.over-limit{outline:2px solid #ff637d;outline-offset:-3px;background:#582533;color:#fff}
+#dot-editor{grid-column:1/-1;border:1px solid #405068;border-radius:10px;padding:10px 14px}
+#dot-editor summary{cursor:pointer;color:#91dff6;font-weight:650}
+#dot-editor p{font-size:.88rem;color:#bfd1df;line-height:1.6}
+#dot-editor input{width:5em}
+#dot-editor>button{margin:5px 0}
+#dot-map{--gap:calc(100% / var(--n));display:grid;grid-template:repeat(var(--n),1fr)/repeat(var(--n),1fr);width:min(100%,390px);margin:12px auto;aspect-ratio:1;background:linear-gradient(#34465a 1px,transparent 1px),linear-gradient(90deg,#34465a 1px,transparent 1px);background-size:var(--gap) var(--gap);background-position:calc(50% / (var(--n) - 1)) calc(50% / (var(--n) - 1));background-origin:border-box}
+#dot-map>*{position:relative;display:grid;place-items:center;min-width:0;min-height:0;border:none;padding:0;color:#ff657e;background:transparent;line-height:1;font-size:1.15rem}
+#dot-map button:hover{background:#f9678122}
+#dot-map button[aria-pressed=true]{color:#8999aa}
+#dot-map .right:after,#dot-map .down:before{content:"";position:absolute;background:#fa526e;pointer-events:none}
+#dot-map .right:after{left:50%;top:calc(50% - 1px);width:100%;height:2px}
+#dot-map .down:before{top:50%;left:calc(50% - 1px);height:100%;width:2px}

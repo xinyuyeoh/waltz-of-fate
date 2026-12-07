@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pathToFileURL}=require('url'),{resolve}=require('path');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
+ try{
+ const p=await b.newPage({viewport:{width:1380,height:940}}),errors=[];
+ p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});p.on('dialog',d=>d.accept());
+ const input=process.argv[2]||resolve(__dirname,'../index.html');
+ await p.goto(/^https?:/.test(input)?input:pathToFileURL(resolve(input)).href,{timeout:90000});
+ const el=id=>p.locator('#'+id),click=id=>el(id).click(),idle=()=>p.waitForFunction(()=>!document.querySelector('#generate-puzzle').inert,null,{timeout:60000});
+ await click('settings-button');await p.locator('#dot-editor summary').click();
+ const dot=p.locator('#dot-map>*').nth(21);
+ await dot.click();assert.equal(await el('dot-count').inputValue(),'14');
+ await dot.click();assert.equal(await el('dot-count').inputValue(),'15');
+ await el('dot-count').fill('14');assert.ok(await el('dot-rebuild').isEnabled());
+ await click('dot-reset');await dot.click();
+ await click('dot-rebuild');await idle();
+ console.log(await el('dot-hint').innerText());
+ assert.equal(await p.locator('#dot-map button').count(),14);
+ assert.equal(await dot.evaluate(e=>e.tagName),'SPAN');
+ await click('dot-undo');assert.equal(await p.locator('#dot-map button').count(),15);
+ await dot.click();await click('dot-rebuild');await idle();
+ assert.equal(await p.locator('#dot-map button').count(),14);
+ await click('apply-edits');await idle();
+ assert.equal(await el('settings').isVisible(),false,await el('generate-status').textContent());
+ await p.reload();await click('settings-button');
+ assert.equal(await p.locator('#dot-map button').count(),14);
+ await p.keyboard.press('Escape');await click('proof-open');await el('proof-navigation').waitFor();
+ await p.keyboard.press('Escape');await click('play');await click('edit-arrows');
+ assert.equal(await p.locator('[data-pad-mode]').count(),2);
+ assert.equal(await p.locator('#laser-tools,#scratch-lasers').count(),0);
+ await p.locator('[data-pad-mode=exclude]').click();
+ const cell=p.locator('#arrow-cells button:enabled').first();
+ await cell.click();assert.equal(await cell.getAttribute('data-excluded'),'1');
+ await click('scratch-undo');assert.equal(await cell.getAttribute('data-excluded'),null);
+ await click('scratch-redo');assert.equal(await cell.getAttribute('data-excluded'),'1');
+ await click('scratch-clear');assert.equal(await cell.getAttribute('data-excluded'),null);
+ assert.equal(await p.locator('#reference-points .marked').count(),14);
+ assert.deepEqual(errors,[]);console.log('Reduced board, proof, reload, read-only lasers and arrow notes passed.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

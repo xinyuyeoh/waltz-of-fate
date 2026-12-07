@@ -22,6 +22,7 @@
     land:{contact:2/3,shiftStart:.70,shiftEnd:.985,recover:Infinity},
     split:{contact:1/3,shiftStart:.38,shiftEnd:.62,recover:2/3}
   };
+  timing.exit=timing.land;
   const shiftEnd=kind=>timing[kind].shiftEnd;
   function actionPhase(kind,progress){
     const {contact,shiftStart,shiftEnd,recover}=timing[kind]??timing.land;
@@ -47,9 +48,14 @@
   // Store an unwrapped facing in floor coordinates. A U-turn in the puzzle
   // just exchanges the advancing partner. It must not cancel the dance turn.
   const dances=new WeakMap();
+  function exitPoint(team){
+    const delta=[[0,-1],[1,0],[0,1],[-1,0]][team.exitDir];
+    return team.points.at(-1).map((v,i)=>v+delta[i]);
+  }
   function choreography(team){
     if(dances.has(team))return dances.get(team);
-    const bearings=team.points.slice(1).map(([x,y],i)=>
+    const path=Number.isInteger(team.exitDir)?[...team.points,exitPoint(team)]:team.points;
+    const bearings=path.slice(1).map(([x,y],i)=>
       Math.atan2(x-team.points[i][0],team.points[i][1]-y));
     let angle=(bearings[0]??0)-.19;
     const plans=bearings.map((heading,i)=>{
@@ -89,6 +95,7 @@
         const land={kind:'land',step};
         return step%3===0&&team.split?.[step/3-1]!==undefined?[land,{kind:'split',step}]:[land];
       });
+      if(Number.isInteger(team.exitDir))score.push({kind:'exit',step:team.moves.length});
       danceScores.set(team,score);
     }
     return danceScores.get(team);
@@ -309,7 +316,7 @@
       const cue=danceBars(team)[Math.floor(local)],phase=local%1;
       const moving=cue?.kind==='land'&&phase<timing.land.contact;
       const landed=cue?cue.step-Number(moving):team.moves.length;
-      const waiting=cue?.step===landed&&landed%3===0&&
+      const waiting=cue?.kind!=="exit"&&cue?.step===landed&&landed%3===0&&
         (cue.kind==='land'||phase<timing.split.contact);
       return {team,landed,waiting,live:bars<team.endBar,
         travel:moving?ease(phase/timing.land.contact):0};
@@ -338,7 +345,7 @@
       const edge=(a,b)=>[String(a),String(b)].sort().join('/');
       const used=new Set();
       c.save();
-      for(let i=1;i<=landed;i++){
+      for(let i=2;i<=landed;i++){
         const a=team.points[i-1],b=team.points[i];
         used.add(edge(a,b));
         segment(c,at(a),at(b),color,w,true);
@@ -359,7 +366,7 @@
           labels.push({p:b,color,id:team.id,tap:true,live});
         }
       }
-      if(!solo)labels.push({p:at(team.points[0]),color,id:team.id,live});
+      if(!solo&&landed)labels.push({p:at(team.points[1]),color,id:team.id,live});
       c.restore();
     }
     function routeBadge(c,{p:[x,y],color,id,tap}){
@@ -390,7 +397,7 @@
       ctx.save();ctx.globalAlpha=opacity;
       ctx.drawImage(trailLayer,0,0,W,H);
       for(const {team,landed,travel} of routes){
-        if(!travel)continue;
+        if(!travel||!landed)continue;
         const a=routePoint(team,team.points[landed],solo),b=routePoint(team,team.points[landed+1],solo);
         segment(ctx,a,mixPoint(a,b,travel),teamColor(team),routeWidth(solo),false);
       }
@@ -423,6 +430,10 @@
       const cue=score[bar];
       const last=team.points.length-1;
       const fade=clamp(Math.min(ease(local/.34),1-ease((local-score.length-.64)/.95)));
+      if(Number.isInteger(team.exitDir)&&(!cue||cue.kind==='exit')){
+        const t=cue?phase:1;
+        return {...waltzFigure(team,last+1,t,center(team.points[last]),center(exitPoint(team))),fade:1-ease((t-.34)/.57)};
+      }
       if(!cue){
         const [x,y]=center(team.points[last]);
         return {team,x,y,angle:choreography(team).at(-1)?.end??0,phase:0,split:0,fade};
@@ -535,6 +546,8 @@
       return teams.map((team,side)=>{
         const destination=traceCenter(event.positions,side);
         if(previous&&event.team===team.id){
+          if(event.kind==='exit')return {...waltzFigure(team,event.step+1,progress,
+            traceCenter(previous.positions,side),destination),side,fade:1-ease((progress-.34)/.57)};
           if(event.kind==='split')return {...splitFigure(team,event.step,progress,destination),side};
           if(event.kind==='land')return {...waltzFigure(team,event.step,progress,
             traceCenter(previous.positions,side),destination),side};
@@ -597,7 +610,7 @@
       const motions=event.motions;
       if(board.inference&&!mini){
         const landed=event.step-(event.kind==='land'&&progress<trigger?1:0);
-        const waiting=landed===event.step&&landed%3===0&&(!splitting||progress<trigger);
+        const waiting=event.kind!=="exit"&&landed===event.step&&landed%3===0&&(!splitting||progress<trigger);
         drawRoutes({teams,trace:{landed,waiting}},.42);
       }
       const noShift=contact&&contact.type!=='sweep';
@@ -628,8 +641,9 @@
       ctx.drawImage(verificationLasers,0,0);
       ctx.drawImage(verificationSymbols,0,0,W,H);
       if(!mini)for(const figure of figures)
-        drawDance(figure,1,board.inference?costume(figure.team):costumes[figure.side],1);
-      if(mini||camera!=='close')for(const {team,side,x,y,split,feet} of figures){
+        drawDance(figure,figure.fade??1,board.inference?costume(figure.team):costumes[figure.side],1);
+      if(mini||camera!=='close')for(const {team,side,x,y,split,feet,fade} of figures){
+        if(fade===0)continue;
         if(mini){
           drawDanceMarkers(team,x,y,feet,split,board.inference?teamColor(team):colors[side],contact);
           continue;

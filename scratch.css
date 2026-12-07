@@ -1,18 +1,15 @@
 /* The entire editor also moves into the proof window. Keep these styles
    independent of the dialog containing it. */
-.pad-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;background:#0b1523;border:1px solid #33485f;border-radius:11px}
+.pad-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:3px;padding:3px;background:#0b1523;border:1px solid #33485f;border-radius:11px}
 .pad-tabs button{background:transparent;border:1px solid transparent;border-radius:8px;color:#b9c8da;font-size:.92rem;font-weight:650;padding:9px 3px}
 .pad-tabs button:hover{background:#1b2d42}
 .pad-tabs [aria-pressed=true]{background:#21465b;border-color:#5594b4;color:#c0f4ff}
 .pad-tabs [data-pad-mode=exclude][aria-pressed=true]{background:#203f3a;border-color:#4d9584;color:#b2f8dc}
-.pad-tabs [data-pad-mode=laser][aria-pressed=true]{background:#4c2939;border-color:#ab5466;color:#ffd3da}
 .draw-editor #draw-description{margin:8px 0;color:#aec1d4}
 .draw-editor .draw-tools{gap:6px}
 .draw-editor :is([data-arrow],[data-exclude],[data-shift]){min-width:39px;min-height:37px;font-size:1.18rem;font-weight:650;line-height:1;padding:6px 10px}
 .draw-editor :is([data-arrow="-1"],[data-exclude="-1"]){font-size:.85rem;font-weight:500}
 #exclude-tools [aria-pressed=true]{background:#20463e;color:#a5f7d7;border-color:#76cdb3}
-#laser-tools [aria-pressed=true]{background:#4e2939;color:#ffd0d6;border-color:#ef8492}
-.pad-shift{margin-top:8px;color:#b3c7db;font-size:.84rem}
 .pad-options,.pad-options label,#scratch-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .pad-options label,#scratch-history{margin-top:9px}
 .pad-options label{cursor:pointer;color:#c4d6e8;font-size:.86rem}
@@ -29,7 +26,6 @@
 .pad-row{left:-17px;transform:translate(-50%,-50%)}
 .draw-reference .pad-col{top:-15px}
 .draw-reference .pad-row{left:-11px}
-#scratch-lasers{position:absolute;inset:1px;z-index:1;overflow:visible;pointer-events:none;user-select:none;-webkit-user-select:none}
 .draw-editor .arrow-cell{position:relative;line-height:1;font-size:min(2.15rem,calc(58cqw / var(--board-size)));touch-action:manipulation}
 .draw-editor .arrow-cell.pad-noted::after{content:"";position:absolute;right:12%;top:12%;width:10%;aspect-ratio:1;background:#81dcb8;border-radius:50%}
 .draw-editor .arrow-cell.pad-conflict{box-shadow:inset 0 0 0 2px #efb355;background:#402f24}
@@ -47,7 +43,6 @@
 .pad-compass .ruled-out::after{content:"";position:absolute;width:1em;height:max(1.5px,.09em);background:#ff7187;transform:rotate(-48deg);border-radius:2px}
 #proof-sheet .arrow-cell.pad-center-answer,.draw-editor .arrow-cell.pad-center-answer{font-size:min(1.3rem,calc(28cqw / var(--board-size)))}
 .draw-editor .arrow-cell.pad-focus{outline:2px solid #a0e4ff;outline-offset:-3px}
-.draw-editor[data-pad=laser] .arrow-cell{cursor:crosshair}
 @media(min-width:1001px){
  #proof-sheet{max-height:calc(94dvh - 74px);overflow-y:auto;overscroll-behavior:contain}
 }

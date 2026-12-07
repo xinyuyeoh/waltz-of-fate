@@ -296,7 +296,7 @@
     const first=grade.path[0];
     if(!first)return {error:'分档题至少需要一个待填格。'};
     const start=evidence(first);
-    if(start.steps>6)return {error:'这道题缺少前六步内的推理入口。'};
+    if(start.steps>5)return {error:'这道题缺少前五步内的推理入口。'};
     puzzle.grade=grade;
     puzzle.early={...start,cells:[first.cell],joint:[]};
     return {puzzle};

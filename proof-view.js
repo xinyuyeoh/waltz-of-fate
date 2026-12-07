@@ -77,7 +77,7 @@
       line(body,'每队都从同一初始激光盘面出发。这里只看下面各队的前两步。');
       for(const table of start.tables){
         const t=team(table.id);
-        body.append(el('h4','',pad(t.id)+' 号　'+t.points.slice(0,3).map(point).join(' → ')));
+        body.append(el('h4','',pad(t.id)+' 号　'+['盘外',...t.points.slice(1,3).map(point)].join(' → ')));
         for(const test of table.tests){
           const row=el('div','pv-option '+(test.ok.length?'pv-possible':''));
           const label=cell(table.a)+' '+glyph[test.first]+(givens.some(([i])=>i===table.a)?'（已知）':'');
@@ -110,7 +110,7 @@
       for(const source of node.sources){
         const t=team(source.id),walk=t.points.slice(0,steps+1);
         const row=el('div','pv-option pv-possible');
-        row.append(el('strong','',pad(t.id)+' 号　'+walk.map(point).join(' → ')));
+        row.append(el('strong','',pad(t.id)+' 号　'+['盘外',...walk.slice(1).map(point)].join(' → ')));
         for(let i=1;i<=steps;i++){
           const cells=[walk[i]];
           if(i%3===0){
@@ -131,7 +131,7 @@
     function lead(body,node,known){
       if(node.local){localLead(body,node,known);return;}
       const t=team(node.team),step=node.step;
-      const walk=t.points.slice(0,step+1).map(point).join(' → ');
+      const walk=['盘外',...t.points.slice(1,step+1).map(point)].join(' → ');
       line(body,at(node)+'　'+walk,'pv-route');
       const rules=createWaltzRules(size),deps=new Set();
       for(let i=1;i<=step;i++){
@@ -165,7 +165,7 @@
           for(const action of [land,split].filter(Boolean)){
             const i=action.step,p=t.points[i],tap=action.kind==='split';
             const feet=tap?rules.splitFeet(p,t.split[i/3-1]):[p];
-            const path=tap?'在 '+feet.map(point).join('、')+' 点地':point(t.points[i-1])+' → '+point(p);
+            const path=tap?'在 '+feet.map(point).join('、')+' 点地':(i===1?"盘外":point(t.points[i-1]))+' → '+point(p);
             const used=feet.map(([x,y])=>[x+y*size,trial[x+y*size]]);
             const move=action.motions.length?'，触发 '+values(used):'';
             const end=action.failure?'。'+action.failure.reason:tap?'，安全后收腿。':'，安全。';

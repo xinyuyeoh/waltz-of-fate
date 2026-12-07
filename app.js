@@ -1,15 +1,14 @@
 (function(){
   const inference=globalThis.WaltzInference;
   const storageKey='waltz-inference-v1';
-  let puzzle,previousPuzzleRejected=false,shortenedSave=false;
+  let puzzle,previousPuzzleRejected=false;
   try{
     const saved=JSON.parse(localStorage.getItem(storageKey));
-    if(saved?.ruleVersion===inference.ruleVersion||saved?.ruleVersion===18){
-      puzzle=inference.build({size:saved.size,routes:saved.dancers.map(t=>t.points.slice(0,inference.maxSteps+1)),
+    if(saved?.ruleVersion===inference.ruleVersion){
+      puzzle=inference.build({size:saved.size,maxSteps:saved.maxSteps,routes:saved.dancers.map(t=>t.points),
         initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
         difficulty:saved.difficulty??'',givens:inference.givens(saved)}).puzzle;
     }
-    shortenedSave=!!puzzle&&saved.dancers.some(t=>t.moves.length>inference.maxSteps);
     previousPuzzleRejected=!!saved&&!puzzle;
   }catch{previousPuzzleRejected=true;}
   puzzle??=inference.defaultPuzzle();
@@ -217,7 +216,7 @@
   get('proof-open').addEventListener('click',openProof);
   get('draw-proof').addEventListener('click',openProof);
   submit.addEventListener('click',()=>{
-    if(!window.confirm('确认提交本队的正式箭头？草稿中的激光和排除标记不会提交。'))return;
+    if(!window.confirm('确认提交本队的正式箭头？草稿中的排除标记不会提交。'))return;
     sheets[seat].submitted=true;
     syncPanel();
   });
@@ -339,7 +338,7 @@
   });
 
   const cellName=([x,y])=>String.fromCharCode(65+x)+(y+1);
-  const actionName=({step,kind})=>`第 ${step} 步${kind==='split'?'双分点地':'移动'}`;
+  const actionName=({step,kind})=>kind==="exit"?"离场":`第 ${step} 步${kind==='split'?'双分点地':'移动'}`;
   // A blocked edge can be the consequence of a much earlier shift. Trace back
   // to the start of the current divergence, ignoring differences that cancelled.
   function findDivergence(team,trace,score){
@@ -467,15 +466,17 @@
   const report=get('generate-status');
   const generateRoutes=get('route-generate');
   const centerInput=get('center-dir'),clueInput=get('clue-count');
+  const limitInput=get('max-steps');
+  limitInput.oninput=()=>{clearReport();showRoute();};
   let routes,draftSplits,draftSize,draftDots,draftPuzzle,task;
   const difficulty=get('difficulty');
   const searches=new Map();
   function describeLevel(){
     get('level-hint').textContent=({
-      '':'只看前 6 步，不限制推理层数。选择分档后，程序会逐格核对推理难度。',
+      '':'只看前 5 步，不限制推理层数。选择分档后，程序会逐格核对推理难度。',
       intro:'每次只需假设一个格子的方向。可以合看多队舞步，也可以沿用已经确定的箭头。',
       easy:'全题最少需要 3 次双层推理，其余均为单层。双层指假设 A 后，还要在此条件下尝试 B。',
-      medium:'至少需要 4 次双层推理，无三层。只按每队前 6 步评定。',
+      medium:'至少需要 4 次双层推理，无三层。只按每队前 5 步评定。',
       hard:'至少有一次必须在 A、B 两个假设下再尝试 C。最多三层。'
     })[difficulty.value];
   }
@@ -496,8 +497,8 @@
     get('clue-hint').textContent=`可设 0–${max} 格。0 不公开，1 公开中心，更多由程序按题目选取。${remaining}`;
     get('center-hint').textContent=centerInput.disabled?'中心格也由选手推理。若原题无法通过校验，请点「自动出题」。':
       `${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 计入公开数量${draftSize%2?'。':'，取中央四格的左上格。'}`;
-    const steps=routes.map(path=>Math.max(0,path.length-1));
-    const stats=inference.travel(routes.map(points=>({points})));
+    const steps=routes.map(path=>path.length);
+    const stats=inference.travel(draftTeams());
     const missing=steps.filter(n=>n<inference.minSteps).length;
     get('draft-summary').textContent=`路线草稿 · ${routes.length} 组 · ${draftDots?draftDots.length+' 个初始红点':'红点待生成'} · ${missing?missing+' 组不足 5 步':rangeLabel(stats)}`;
     get('route-lengths').replaceChildren(...steps.map((n,i)=>{
@@ -516,7 +517,8 @@
   });
   function draftTeams(){
     const {deltas}=createWaltzRules(draftSize);
-    return routes.map((points,i)=>{
+    return routes.map((cells,i)=>{
+      const points=inference.withEntry(draftSize,cells,draftDots);
       const split=[];
       for(let step=3;step<points.length;step+=3){
         const [x,y]=points[step-1];
@@ -527,7 +529,7 @@
     });
   }
   get('export-draft').addEventListener('click',()=>{
-    WaltzRouteExport.open(draftSize,draftTeams(),Number(routeTeam.value)+1,true);
+    WaltzRouteExport.open(draftSize,draftTeams(),Number(routeTeam.value)+1,true,limitInput.valueAsNumber);
   });
 
   function showRoute(){
@@ -540,7 +542,7 @@
       const key=y*draftSize+x;
       if(index===activeIndex){
         if(!visits.has(key))visits.set(key,[]);
-        visits.get(key).push(step);
+        visits.get(key).push(step+1);
       }else others.add(key);
     }));
     routeGrid.style.setProperty('--board-size',draftSize);
@@ -559,7 +561,9 @@
       }
       button.setAttribute('aria-label',`第 ${y+1} 行第 ${x+1} 列${steps?`，步骤 ${steps.join('、')}`:''}`);
       button.addEventListener('click',()=>{
-        if(path.length>inference.maxSteps){report.textContent='本队已走满 10 步。要修改路线，请先撤销一步。';return;}
+        if(!limitInput.reportValidity())return;
+        if(path.length>=limitInput.valueAsNumber){report.textContent='已达到本队步数上限，请撤销一步或调高上限。';return;}
+        if(!path.length&&!createWaltzRules(draftSize).ports([x,y]).length){report.textContent='第 1 步请选择边缘格。';return;}
         const last=path.at(-1);
         if(last&&Math.abs(last[0]-x)+Math.abs(last[1]-y)!==1){
           report.textContent='请点击与当前最后一格相邻的格子。';
@@ -574,9 +578,9 @@
       });
       return button;
     }));
-    const steps=Math.max(0,path.length-1),remaining=inference.minSteps-steps;
-    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · 已走 ${steps} 步${remaining>0?'，至少还需 '+remaining+' 步':''}。每队 5–10 步，推理最多用到前 6 步。起点、双分点地和收腿不另计步。手动编排最多直接折返一次，同一格、同一条边最多经过两次。`;
-    const splitCount=Math.max(0,Math.floor((path.length-1)/3));
+    const steps=path.length,remaining=inference.minSteps-steps;
+    get('route-hint').textContent=`第 ${activeIndex+1} 组（共 ${routes.length} 组） · 已走 ${steps} 步${remaining>0?'，至少还需 '+remaining+' 步':''}。每队至少 5 步，上限 ${limitInput.value||"待填"} 步，推理最多用到前 5 步。第 1 步从边缘进场并触发箭头，最后一步须落在边缘。手动编排最多直接折返一次，同一格、同一条边最多经过两次。`;
+    const splitCount=Math.max(0,Math.floor(path.length/3));
     get('route-split-settings').hidden=!splitCount;
     routeSplits.replaceChildren(...Array.from({length:splitCount},(_,index)=>{
       const label=document.createElement('label');
@@ -598,16 +602,17 @@
   }
 
   settingsButton.addEventListener('click',()=>{
+    limitInput.value=puzzle.maxSteps;
     draftSize=sizeInput.value=puzzle.size;
     draftSize=Number(draftSize);
     report.textContent='';
-    routes=puzzle.dancers.map(team=>team.points.map(point=>[...point]));
+    routes=puzzle.dancers.map(team=>team.points.slice(1).map(point=>[...point]));
     draftSplits=puzzle.dancers.map(team=>team.split.slice());
     draftDots=puzzle.dots;
     keepLasers.checked=true;
     teamCount.value='20';
     centerInput.value='';
-    draftPuzzle=puzzle;
+    dotHistory.length=0;draftPuzzle=puzzle;resetDots();
     difficulty.value=puzzle.difficulty??'';describeLevel();
     clueInput.value=String(puzzle.givens.length);
     updatePicker();
@@ -625,8 +630,8 @@
       const outside=path.findIndex(([x,y])=>x>=next||y>=next);
       return outside<0?path:path.slice(0,outside);
     });
-    draftSplits=draftSplits.map((split,i)=>split.slice(0,Math.max(0,Math.floor((routes[i].length-1)/3))));
-    clearReport();draftPuzzle=null;draftDots=null;
+    draftSplits=draftSplits.map((split,i)=>split.slice(0,Math.max(0,Math.floor(routes[i].length/3))));
+    clearReport();draftPuzzle=null;draftDots=null;resetDots();
     if(clueInput.valueAsNumber>inference.maxClues(next))clueInput.value=String(inference.maxClues(next));
     keepLasers.checked=false;
     report.textContent='尺寸已调整。点击「自动出题」重新编排，或手动编辑路线。';
@@ -637,7 +642,7 @@
   get('route-undo').addEventListener('click',()=>{
     const i=Number(routeTeam.value);
     routes[i].pop();
-    draftSplits[i]=draftSplits[i].slice(0,Math.max(0,Math.floor((routes[i].length-1)/3)));
+    draftSplits[i]=draftSplits[i].slice(0,Math.max(0,Math.floor(routes[i].length/3)));
     clearReport();
     showRoute();
   });
@@ -652,7 +657,7 @@
   // Standalone source files opened via file:// cannot import sibling scripts in a worker.
   function runEngine(method,config){
     const modules=[...document.scripts].filter(s=>s.dataset.engine!==undefined||
-      /\/(rules|early|short-routes|wide-routes|propagation|generator|difficulty|level-layouts|graded|proof-engine)\.js(?:\?|$)/.test(s.src));
+      /\/(rules|early|short-routes|wide-routes|propagation|generator|difficulty|level-layouts|graded|dot-search|proof-engine)\.js(?:\?|$)/.test(s.src));
     const local=location.protocol==='file:'&&modules.some(s=>s.src);
     if(local||!window.Worker)return {promise:new Promise(resolve=>setTimeout(resolve,0)).then(()=>inference[method](config)),cancel(){}};
     const engine=modules.map(s=>s.src?'importScripts('+JSON.stringify(s.src)+');':s.textContent);
@@ -674,6 +679,7 @@
   async function run(method,config){
     editor.inert=true;
     report.textContent=method==='createRound'?'正在比较路线重合度、各格经过队数和推理步数，并校验难度与唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
+    if(method==='reduceDots')report.textContent='正在检查减点后的原路线，必要时重新编排并校验。';
     if(config.retry)report.textContent='正在重新组合编排，并给复杂推理更多核验时间。关闭窗口可取消。';
     report.scrollIntoView({block:'nearest'});
     try{
@@ -686,7 +692,7 @@
   }
   generateRoutes.addEventListener('click',async()=>{
     if(task||!editor.reportValidity())return;
-    const config={size:draftSize,teamCount:Number(teamCount.value),
+    const config={size:draftSize,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),
       difficulty:difficulty.value,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber};
     const key=JSON.stringify(config);
     const result=await run('createRound',{...config,avoid:draftDots,retry:searches.get(key)});
@@ -716,14 +722,76 @@
     }
     loadDraft(result.puzzle);
   });
-  function loadDraft(next){
-    routes=next.dancers.map(team=>team.points.map(point=>[...point]));
+  // Editing a selection never mutates the active round or its draft.
+  const dotHistory=[],removed=new Set(),dotCount=get('dot-count'),dotHint=get('dot-hint');
+  function resetDots(){
+    removed.clear();
+    get('dot-undo').hidden=!dotHistory.length;
+    get('dot-editor').hidden=!draftPuzzle;
+    if(!draftPuzzle)return;
+    dotCount.value=draftDots.length;
+    drawDots();
+  }
+  function drawDots(){
+    const width=draftSize+1,map=get('dot-map'),on=new Set(draftDots);
+    map.style.setProperty('--n',width);
+    map.replaceChildren(...Array.from({length:width**2},(_,i)=>{
+      const b=document.createElement(on.has(i)?'button':'span');
+      if(!on.has(i))return b;
+      b.type='button';
+      b.setAttribute('aria-pressed',String(removed.has(i)));
+      b.setAttribute('aria-label',`第 ${Math.floor(i/width)+1} 行第 ${i%width+1} 列，${removed.has(i)?'恢复':'删除'}红点`);
+      b.textContent=removed.has(i)?'×':'●';
+      for(const [dir,j] of [['right',i%width<width-1?i+1:-1],['down',i+width]])
+        if(!removed.has(i)&&on.has(j)&&!removed.has(j))b.classList.add(dir);
+      b.onclick=()=>{
+        if(removed.has(i))removed.delete(i);else removed.add(i);
+        dotCount.value=draftDots.length-removed.size;drawDots();map.children[i].focus({preventScroll:true});
+      };
+      return b;
+    }));
+    const n=dotCount.valueAsNumber;
+    dotHint.textContent=`原盘 ${draftDots.length} 点，指定删除 ${removed.size} 点。至少保留 2 点。保持原箭头和公开格，必要时重新编舞。减点后请点「验证并使用」。`;
+    get('dot-rebuild').disabled=!Number.isInteger(n)||n<2||n>=draftDots.length||n>draftDots.length-removed.size;
+  }
+  dotCount.oninput=()=>{removed.clear();drawDots();};
+  dotCount.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();get('dot-rebuild').click();}};
+  get('dot-reset').onclick=resetDots;
+  get('dot-undo').onclick=()=>{
+    const previous=dotHistory.pop();if(!previous)return;
+    limitInput.value=previous.maxSteps;difficulty.value=previous.difficulty;describeLevel();
+    loadDraft(previous,true);
+    dotHint.textContent='已恢复到减点前的盘面和路线。';
+  };
+  get('dot-rebuild').onclick=async()=>{
+    if(task||!draftPuzzle||!limitInput.reportValidity())return;
+    if(clueInput.valueAsNumber!==draftPuzzle.givens.length||
+       chosenCenter()!==undefined&&chosenCenter()!==draftPuzzle.arrows[inference.centerIndex(draftSize)]){
+      dotHint.textContent='减点会保留当前公开箭头。如要更换公开箭头，请先自动出题。';return;
+    }
+    if(JSON.stringify(routes)!==JSON.stringify(draftPuzzle.dancers.map(t=>t.points.slice(1)))||
+       JSON.stringify(draftSplits)!==JSON.stringify(draftPuzzle.dancers.map(t=>t.split))){
+      dotHint.textContent='请先验证并使用手动修改的路线，再打开设置减点。';return;
+    }
+    const old=draftDots.slice();
+    dotHint.textContent='正在尝试减点、重新编排并复核前 5 步…';
+    const result=await run('reduceDots',{puzzle:draftPuzzle,count:dotCount.valueAsNumber,remove:[...removed],
+      difficulty:difficulty.value,maxSteps:limitInput.valueAsNumber});
+    if(!result)return;
+    if(result.error){report.textContent=dotHint.textContent=result.error;return;}
+    dotHistory.push(draftPuzzle);
+    loadDraft(result.puzzle,true);
+    dotHint.textContent=`已从 ${old.length} 点减到 ${draftDots.length} 点，${result.replanned?'已重新编排路线':'沿用原路线'}。已验证前 5 步唯一解。点击「验证并使用」换题。`;
+  };
+  function loadDraft(next,editingDots=false){
+    if(!editingDots)dotHistory.length=0;
+    routes=next.dancers.map(team=>team.points.slice(1).map(point=>[...point]));
     draftSplits=next.dancers.map(team=>team.split.slice());
     draftDots=next.dots;
-    draftPuzzle=next;
+    draftPuzzle=next;resetDots();
     keepLasers.checked=true;
     updatePicker();
-    report.textContent=`已生成 ${routes.length} 组，${rangeLabel(inference.travel(next.dancers))}。自动配置 ${next.dots.length} 个红点。最多用到每队前 6 步已验证全盘唯一解，全部舞步均符合激光规则。点击「验证并使用」换题。`;
+    report.textContent=`已生成 ${routes.length} 组，${rangeLabel(inference.travel(next.dancers))}。自动配置 ${next.dots.length} 个红点。最多用到每队前 5 步已验证全盘唯一解，全部舞步均符合激光规则。点击「验证并使用」换题。`;
     const spread=WaltzShort.spread(next);
     report.textContent+=` 全盘单格最多 ${spread.peak} / 5 组（含起点和双分点地）。`;
     if(next.grade){
@@ -738,11 +806,16 @@
     event.preventDefault();
     if(task)return;
     report.scrollIntoView({block:'nearest'});
-    const invalid=routes.findIndex((path,i)=>inference.lengthError(path,i+1));
+    if(draftPuzzle&&dotCount.valueAsNumber!==draftDots.length){
+      get('dot-editor').open=true;
+      dotHint.textContent='还有未验证的减点选择。请点击「减点并重新出题」，或点「恢复选择」保留原红点。';
+      dotHint.scrollIntoView({block:'nearest'});return;
+    }
+    const invalid=routes.findIndex((path,i)=>inference.lengthError([null,...path],i+1,limitInput.valueAsNumber));
     if(invalid!==-1){
       routeTeam.value=String(invalid);
       showRoute();
-      report.textContent=inference.lengthError(routes[invalid],invalid+1)+' 也可点击「自动出题」生成全部路线。';
+      report.textContent=inference.lengthError([null,...routes[invalid]],invalid+1,limitInput.valueAsNumber)+' 也可点击「自动出题」生成全部路线。';
       routeTeam.focus();
       return;
     }
@@ -750,10 +823,10 @@
     const source=keepLasers.checked?draftPuzzle:null;
     const centerDir=count?chosenCenter()??source?.arrows[inference.centerIndex(draftSize)]:undefined;
     const sameClues=source&&source.givens.length===count&&(!count||centerDir===source.arrows[inference.centerIndex(draftSize)]);
-    const unchanged=sameClues&&JSON.stringify(routes)===JSON.stringify(source.dancers.map(t=>t.points))&&
+    const unchanged=sameClues&&JSON.stringify(routes)===JSON.stringify(source.dancers.map(t=>t.points.slice(1)))&&
       JSON.stringify(draftSplits)===JSON.stringify(source.dancers.map(t=>t.split));
     const result=await run('build',{
-      size:draftSize,routes,teamCount:Number(teamCount.value),observedSplits:draftSplits,
+      size:draftSize,routes,routesAreCells:true,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),observedSplits:draftSplits,
       difficulty:difficulty.value,centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferredGivens:sameClues?source.givens:undefined,preferred:draftPuzzle?.arrows,
       initialDots:keepLasers.checked?draftDots:undefined,previousDots:draftDots
     });
@@ -989,7 +1062,7 @@
     const key=[kind,index,failed?.type,arrowsCancel(event)].join('/');
     if(strip.dataset.state===key)return;
     strip.dataset.state=key;
-    const labels=split?['伸腿点地',arrowsCancel(event)?'保持伸腿，箭头抵消':'保持伸腿，激光移动','收腿归位']:['落脚合步','保持合步，激光移动','完成'];
+    const labels=kind==="exit"?["从边缘离场","激光保持不动","完成"]:split?['伸腿点地',arrowsCancel(event)?'保持伸腿，箭头抵消':'保持伸腿，激光移动','收腿归位']:['落脚合步','保持合步，激光移动','完成'];
     [...strip.children].forEach((node,i)=>{
       node.textContent=(i+1)+'　'+labels[i];
       node.classList.toggle('current',i===index);
@@ -1025,7 +1098,7 @@
     const before=step>1?steps[step-2].split??steps[step-2].land:initial;
     const splitting=kind==='split';
     const event=current[kind];
-    const previous=splitting?current.land:before;
+    const previous=kind==="exit"?(current.split??current.land):splitting?current.land:before;
     const progress=Math.min(bars,verification.endBar)-index;
     showActionPhase(event,progress,initialView,verification.done?event.failure:null);
     const count=initialView?0:index+1;
@@ -1038,10 +1111,10 @@
       const cancel=arrowsCancel(event);
       const description=event.failure&&event.motions.length===0?
         (event.failure.type==='missing'?'检查落脚格的箭头':'检查展演路线能否通行'):
-        splitting?(cancel?`点地箭头 ${directions} 抵消，盘面保持原位后收腿`:
+        kind==="exit"?"从边缘格离场，不再触发箭头":splitting?(cancel?`点地箭头 ${directions} 抵消，盘面保持原位后收腿`:
           `两脚点地触发 ${directions}，保持伸腿，等激光移完再收腿`):
           `落脚合步后，整盘红点和激光平移 ${directions}`;
-      get('stage-count').textContent=initialView?'初始盘面':`第 ${step} / ${solo[0].moves.length} 步${splitting?' · 双分点地':''}`;
+      get('stage-count').textContent=initialView?'初始盘面':kind==='exit'?'离场':`第 ${step} / ${solo[0].moves.length} 步${splitting?' · 双分点地':''}`;
       get('verify-count').textContent=`动作 ${count} / ${score.length}`;
       get('cue').textContent=initialView?'初始盘面，点击「下一步」演示第一个动作':
         verification.done&&verification.failure?verification.failure.reason:
@@ -1070,7 +1143,6 @@
   get('cue').textContent=openingCue();
   showTiming();
   controls();
-  if(shortenedSave)get('message').textContent='旧题已截到每队最多 10 步，并重新通过校验。原存档未改动。';
-  if(previousPuzzleRejected)get('message').textContent='上次保存的题目未通过 20 组、每组 5–10 步、每格最多 5 组、前 6 步可解的新版校验，本次使用默认题。原存档未改动。';
+  if(previousPuzzleRejected)get('message').textContent='上次保存的题目未通过 20 组、边缘进出且进场触发、每格最多 5 组、前 5 步可解的新版校验，本次使用默认题。原存档未改动。';
   window.requestAnimationFrame(render);
 })();
