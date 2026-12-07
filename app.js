@@ -9,7 +9,7 @@
         initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
         difficulty:saved.difficulty??'',givens:inference.givens(saved)}).puzzle;
     }
-    if(puzzle){puzzle.centerChoice=saved.centerChoice??"";puzzle.density=saved.density;}
+    if(puzzle){puzzle.centerChoice=saved.centerChoice??"";puzzle.density=saved.density;puzzle.disperse=saved.disperse===true;}
     previousPuzzleRejected=!!saved&&!puzzle;
   }catch{previousPuzzleRejected=true;}
   puzzle??=inference.defaultPuzzle();
@@ -466,6 +466,12 @@
   const keepLasers=get('keep-lasers');
   const report=get('generate-status');
   const generateRoutes=get('route-generate');
+  const disperseInput=get('disperse-clues'),spreadKey=storageKey+'-disperse';
+  try{disperseInput.checked=localStorage.getItem(spreadKey)==='1';}catch{}
+  disperseInput.addEventListener('change',()=>{
+    try{localStorage.setItem(spreadKey,disperseInput.checked?'1':'0');}catch{}
+    updateLimits();
+  });
   const centerInput=get('center-dir'),clueInput=get('clue-count');
   const limitInput=get('max-steps');
   limitInput.oninput=()=>{clearReport();showRoute();};
@@ -515,7 +521,13 @@
     const follow=e.path.length>e.direct.length?'沿用这些结论，仍只看前两步可推到 '+e.path.length+' 格。':'';
     const unlocked=plan.unlocked(cells);
     const growth=unlocked?'其中另有 '+unlocked+' 格需要用到开局结论才能靠单层推理确定。':'';
-    return start+(e.direct.length<2?'本题未达到开局直推多格的目标。':'')+(help.length?'开局可看 '+help.join('，')+'。':'')+follow+
+    let distribution='';
+    if(p.disperse&&cells.length>1){
+      const d=WaltzGraded.distribution(p.size,cells);
+      distribution=`公开箭头分布（左上、右上、左下、右下）为 ${d.regions.join('、')} 格。最密的 3×3 有 ${d.peak} 格，上下左右相邻 ${d.adjacent} 对，最大连片 ${d.largest} 格。`+
+        (d.excess?'本次未完全达到四区或局部分布目标。':'已达到四区和 3×3 分布目标。')+'\n';
+    }
+    return distribution+start+(e.direct.length<2?'本题未达到开局直推多格的目标。':'')+(help.length?'开局可看 '+help.join('，')+'。':'')+follow+
       '看到第 5 步，单层推理可累计确定 '+first.rounds.size+' / '+(p.size*p.size-cells.length)+' 个待填格。'+growth+names+hard;
   }
   function updatePicker(index=0){
@@ -527,6 +539,10 @@
     const count=clueInput.valueAsNumber,max=inference.maxClues(draftSize);
     clueInput.max=String(max);
     centerInput.disabled=!(count>0);
+    disperseInput.disabled=!(count>=2&&count<=max);
+    const target=WaltzGraded.distribution(draftSize,[],Number.isInteger(count)?count:0);
+    get('disperse-hint').textContent=disperseInput.disabled?'公开至少 2 格时可选。':
+      `仅影响下次自动出题。勾选后尽量每区 ${target.low}–${target.high} 格，每个 3×3 最多 ${target.limit} 格，减少上下左右相邻。${draftSize%2?'中间行归上区，中间列归左区。':''}`;
     const i=inference.centerIndex(draftSize);
     const remaining=clueInput.validity.valid?`本题需填 ${draftSize**2-count} 格。`:'';
     get('clue-hint').textContent=`可设 0–${max} 格。自动出题优先公开难推、能帮助推出更多格子的箭头。${remaining}`;
@@ -727,7 +743,7 @@
   }
   generateRoutes.addEventListener('click',async()=>{
     if(task||!editor.reportValidity())return;
-    const config={size:draftSize,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),
+    const config={disperse:disperseInput.checked&&!disperseInput.disabled,size:draftSize,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),
       difficulty:difficulty.value,pinCenter:pinCenter(),centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber};
     const key=JSON.stringify(config);
     const result=await run('createRound',{...config,avoid:draftDots,retry:searches.get(key)});
@@ -740,7 +756,7 @@
     if(result.error){
       report.textContent=result.error;
       if(result.alternative){
-        const next=result.alternative,more=document.createElement('button');
+        const next={...result.alternative,disperse:config.disperse},more=document.createElement('button');
         more.type='button';more.className='quiet';
         more.textContent=`载入已验证的备选题（公开 ${next.givens.length} 格）`;
         more.onclick=()=>{clueInput.value=String(next.givens.length);loadDraft(next);};
@@ -755,7 +771,7 @@
       }
       return;
     }
-    loadDraft(result.puzzle);
+    loadDraft({...result.puzzle,disperse:config.disperse});
   });
   // Editing a selection never mutates the active round or its draft.
   const dotHistory=[],removed=new Set(),dotCount=get('dot-count'),dotHint=get('dot-hint');
@@ -813,6 +829,7 @@
       difficulty:difficulty.value,maxSteps:limitInput.valueAsNumber});
     if(!result)return;
     if(result.error){report.textContent=dotHint.textContent=result.error;return;}
+    result.puzzle.disperse=draftPuzzle.disperse;
     dotHistory.push(draftPuzzle);
     loadDraft(result.puzzle,true);
     dotHint.textContent=`已从 ${old.length} 点减到 ${draftDots.length} 点，${result.replanned?'已重新编排路线':'沿用原路线'}。已验证前 5 步唯一解。点击「验证并使用」换题。`;
@@ -872,6 +889,7 @@
     }
     puzzle=result.puzzle;
     if(unchanged&&source.difficulty===puzzle.difficulty)puzzle.density=source.density;
+    puzzle.disperse=!!(unchanged&&source.disperse);
     puzzle.centerChoice=pinCenter()?centerInput.value:"";
     teams.splice(0,teams.length,...puzzle.dancers);
     mountBoards();

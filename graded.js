@@ -130,7 +130,49 @@
   function earlyValue(e){
     return e.direct.length*2000+e.joint*180+e.one*80+e.path.length*40-e.teams.length;
   }
-  function burden(p,plan=planner(p)){
+  // Odd boards assign the centre row to the top and the centre column
+  // to the left. Evaluate the displayed orientation, including overlaps
+  // between neighbouring 3x3 windows.
+  function distribution(size,cells,target=cells.length){
+    const cut=Math.ceil(size/2),width=size-2,regions=[0,0,0,0];
+    const windows=indices(width*width).fill(0),remaining=new Set(cells);
+    const low=Math.max(0,Math.ceil(target/4)-1),high=Math.floor(target/4)+1;
+    const limit=Math.min(9,Math.ceil(9*target/(size*size))+1);
+    let adjacent=0,largest=0;
+    for(const i of cells){
+      const x=i%size,y=Math.floor(i/size);
+      regions[Number(x>=cut)+2*Number(y>=cut)]++;
+      if(x&&remaining.has(i-1))adjacent++;
+      if(remaining.has(i-size))adjacent++;
+      for(let v=Math.max(0,y-2);v<=Math.min(y,width-1);v++)
+        for(let u=Math.max(0,x-2);u<=Math.min(x,width-1);u++)windows[u+width*v]++;
+    }
+    while(remaining.size){
+      const stack=[remaining.values().next().value];let count=0;
+      while(stack.length){
+        const i=stack.pop();
+        if(!remaining.delete(i))continue;
+        count++;stack.push(i-size,i+size);
+        if(i%size)stack.push(i-1);
+        if(i%size<size-1)stack.push(i+1);
+      }
+      largest=Math.max(largest,count);
+    }
+    const spare=Math.max(0,target-cells.length);
+    const deficit=regions.reduce((s,n)=>s+Math.max(0,low-n),0);
+    const excess=Math.max(0,deficit-spare)+regions.reduce((s,n)=>s+Math.max(0,n-high),0)
+      +windows.reduce((s,n)=>s+Math.max(0,n-limit),0);
+    const imbalance=regions.reduce((s,n)=>s+Math.abs(n-cells.length/4),0);
+    const crowd=adjacent+2*Math.max(0,largest-2)+imbalance/4;
+    return {regions,low,high,peak:Math.max(...windows),limit,adjacent,largest,excess,crowd};
+  }
+  // Meet the two distribution targets first. Inside that tier keep dense
+  // floors competitive while penalizing joined clusters and touching pairs.
+  function spreadRank(size,cells,dots,target){
+    const d=distribution(size,cells,target);
+    return [d.excess,d.crowd-3*dots,d.crowd];
+  }
+  function burden(p,plan=planner(p),disperse=false){
     const cells=p.givens.map(([i])=>i),s=plan.single(cells);
     const counts=p.grade?.counts;
     const evidence=p.grade?.path.reduce((sum,step)=>sum+root.WaltzDifficulty.evidence(step).steps,0)??Infinity;
@@ -138,19 +180,20 @@
     // First seek multiple independent starting cells. Then prefer
     // more dots, using proof quality to break ties on equally dense boards.
     const follow=plan.unlocked(cells);
-    return [-Math.min(2,e.direct.length),-p.dots.length,counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,
+    return [-Math.min(2,e.direct.length),...(disperse?spreadRank(p.size,cells,p.dots.length):[]),-p.dots.length,counts?0:1,-Number(follow>0),-Number(e.joint>0),-e.direct.length,
       counts?.[3]??0,counts?.[2]??0,-s.rounds.size,-e.joint,-follow,-e.path.length,-e.one,e.teams.length,
       plan.readilyRecovered(cells),-s.opening,s.cost,evidence,S.spread(p).score];
   }
-  function optimize(p,pinned,deadline){
+  function optimize(p,pinned,deadline,disperse=false){
     if(!p.givens.length||Date.now()>=deadline)return p;
     const plan=planner(p),seen=new Set(),key=c=>c.slice().sort((a,b)=>a-b).join(',');
-    let best=p,score=burden(p,plan);
+    let best=p,score=burden(p,plan,disperse);
     seen.add(key(p.givens.map(([i])=>i)));
     while(Date.now()<deadline){
       const previous=best;
       const options=plan.swaps(best,pinned,Date.now()+Math.ceil((deadline-Date.now())*.36));
-      options.sort((a,b)=>b.priority-a.priority);
+      if(disperse)for(const o of options)o.rank=spreadRank(p.size,o.cells,0);
+      options.sort((a,b)=>(disperse?compare(a.rank,b.rank):0)||b.priority-a.priority);
       for(const {cells} of options){
         if(Date.now()>=deadline)break;
         const k=key(cells);if(seen.has(k))continue;seen.add(k);
@@ -158,10 +201,10 @@
         const until=Math.min(deadline,Date.now()+400);
         const grade=root.WaltzDifficulty.measure(I.observations(candidate),{target:p.difficulty,deadline:until});
         if(!grade.path||p.difficulty&&grade.level!==p.difficulty)continue;
-        if(compare(burden({...candidate,grade},plan),score)>=0)continue;
+        if(compare(burden({...candidate,grade},plan,disperse),score)>=0)continue;
         const next=I.verify(candidate,p.difficulty,deadline).puzzle;
         if(!next||!next.arrows.every((d,i)=>d===p.arrows[i]))continue;
-        const rank=burden(next,plan);
+        const rank=burden(next,plan,disperse);
         if(compare(rank,score)<0){best=next;score=rank;}
       }
       if(previous===best)break;
@@ -170,19 +213,22 @@
   }
   // Fill spare public slots by testing which reveal lets the most other
   // cells follow without nesting. Recompute after each reveal.
-  function fill(p,base,count,deadline){
+  function fill(p,base,count,deadline,disperse=false){
     const cells=[...new Set(base)].slice(0,count);
     if(cells.length===count)return cells;
     const plan=planner(p),all=indices(p.size**2);
     while(cells.length<count){
       const available=S.shuffle(all.filter(i=>!cells.includes(i)));
+      if(disperse)available.sort((a,b)=>compare(spreadRank(p.size,[...cells,a],0,count),spreadRank(p.size,[...cells,b],0,count)));
+      if(Date.now()>=deadline&&disperse){cells.push(available[0]);continue;}
       if(Date.now()>=deadline)return cells.concat(available.slice(0,count-cells.length));
       const before=plan.single(cells);
       let pick=available[0],best=-Infinity;
       for(const i of available){
         if(Date.now()>=deadline)break;
         const after=plan.single([...cells,i]);
-        const score=earlyValue(after.early)+after.rounds.size*100+(before.rounds.get(i)??p.size**2)+after.opening*2-after.cost/(4*p.size**2);
+        const d=disperse?distribution(p.size,[...cells,i],count):null;
+        const score=(d?-d.excess*1000-d.crowd*30:0)+earlyValue(after.early)+after.rounds.size*100+(before.rounds.get(i)??p.size**2)+after.opening*2-after.cost/(4*p.size**2);
         if(score>best){best=score;pick=i;}
       }
       cells.push(pick);
@@ -206,10 +252,10 @@
     const full=leadWithEvidence(improve(p,Date.now()+1200));
     return root.WaltzDots.finish({...full,density:p.density});
   }
-  function generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry}){
+  function generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry,disperse=false}){
     const fixed=clueCount&&(pinCenter||centerDir!==undefined)?[I.centerIndex(size)]:[];
 
-    const center=I.centerIndex(size),all=indices(size*size),layouts=root.WaltzLevelLayouts.filter(l=>l.size===size&&l.routes.every(t=>t[1].length<=maxSteps));
+    const center=I.centerIndex(size),all=indices(size*size),layouts=root.WaltzLevelLayouts.filter(l=>l.size===size&&(disperse||!l.dispersed)&&l.routes.every(t=>t[1].length<=maxSteps));
     if(!layouts.length){
       const min=Math.min(...root.WaltzLevelLayouts.filter(l=>l.size===size).map(l=>Math.max(...l.routes.map(t=>t[1].length))));
       return {error:'暂未找到符合盘面尺寸和步数上限的自动编排。'+(Number.isFinite(min)?'当前该尺寸的候选编排至少需要 '+min+' 步。':'')+'也可手动编排并校验。原题已保留。'};
@@ -232,7 +278,8 @@
         start={value:earlyValue(early),multiple:early.direct.length>=2};
         if(cacheKey)starts.set(cacheKey,start);
       }
-      options.push({p,base,score,start:start.value,multiple:start.multiple,exact,repeat:Number(key(p.dots)===previous),layout:l,level:l.level,required:p.requiredCells});
+      const rank=disperse?spreadRank(size,base.slice(0,clueCount),p.dots.length,clueCount):[];
+      options.push({p,base,score,rank,start:start.value,multiple:start.multiple,exact,repeat:Number(key(p.dots)===previous),layout:l,level:l.level,required:p.requiredCells});
     }
     // Reserve first attempts for dense, compatible layouts. Adding public
     // cells preserves a single-layer proof, but can change a nested grade.
@@ -241,6 +288,7 @@
       (o.exact||o.base.length<=clueCount&&(!difficulty||difficulty==='intro'));
     const order=o=>o.score-(o.base.length<=clueCount&&o.multiple?9:0);
     S.shuffle(options).sort((a,b)=>Number(ready(b))-Number(ready(a))||
+      (disperse&&ready(a)?compare(a.rank,b.rank):0)||
       (ready(a)?b.p.dots.length-a.p.dots.length:0)||order(a)-order(b)||
       a.repeat-b.repeat||b.start-a.start||b.p.dots.length-a.p.dots.length);
     const deadline=Date.now()+(retry?14000:6500);
@@ -262,7 +310,7 @@
         if(Date.now()>=compareUntil||qualified.length>=7)break;
         // Sample different choreographies before comparing rotated copies.
         if(tried.has(layout))continue;
-        const cells=fill(p,[...must,...S.shuffle(base.slice())],clueCount,Math.min(compareUntil,Date.now()+80));
+        const cells=fill(p,[...must,...S.shuffle(base.slice())],clueCount,Math.min(compareUntil,Date.now()+80),disperse);
         const candidate={...p,dancers:p.dancers.map(t=>({...t}))};
         S.shuffle(candidate.dancers);
         if(base.length===clueCount&&!fixed.length)tried.add(layout);
@@ -275,29 +323,29 @@
     }
     if(qualified.length){
       const rank=(a,b)=>compare(a.score,b.score);
-      const ranked=qualified.map(p=>({p,score:burden(p)})).sort(rank);
+      const ranked=qualified.map(p=>({p,score:burden(p,undefined,disperse)})).sort(rank);
       const until=Date.now()+(retry?5500:2600);
       for(const [i,row] of ranked.entries()){
         const end=Date.now()+Math.ceil((until-Date.now())/(ranked.length-i));
-        row.p=optimize(row.p,fixed[0],end);
-        row.score=burden(row.p);
+        row.p=optimize(row.p,fixed[0],end,disperse);
+        row.score=burden(row.p,undefined,disperse);
       }
       for(const [i,row] of ranked.entries()){
         I.progress?.(`正在比较第 ${i+1} / ${ranked.length} 套编排的红点数量，尝试不同加点顺序和换位组合。`);
         row.p=root.WaltzDots.dense(row.p,Date.now()+(size>9?2200:750)*(retry?2:1));
-        row.score=burden(row.p);
+        row.score=burden(row.p,undefined,disperse);
       }
       return {puzzle:finalize(ranked.sort(rank)[0].p)};
     }
     const failure={error:'本次未找到同时满足当前设置、每格最多 5 组和前 5 步唯一解的题。当前题目已保留。',retry:true};
     // Never change the requested settings silently. Offer a verified alternative.
     const until=Date.now()+3500;
-    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&(!fixed.length||o.required.includes(center))&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount)||b.start-a.start);
+    const alternatives=options.filter(o=>(!difficulty||o.level===difficulty)&&(!fixed.length||o.required.includes(center))&&o.required.length!==clueCount).sort((a,b)=>Math.abs(a.required.length-clueCount)-Math.abs(b.required.length-clueCount)||(disperse?compare(spreadRank(size,a.required,a.p.dots.length),spreadRank(size,b.required,b.p.dots.length)):0)||b.start-a.start);
     for(const {p,required} of alternatives){
       if(Date.now()>=until)break;
       const result=check(p,required,difficulty,until);
       if(result.puzzle){
-        const chosen=optimize(result.puzzle,fixed[0],Date.now()+1300);
+        const chosen=optimize(result.puzzle,fixed[0],Date.now()+1300,disperse);
         failure.alternative=finalize(root.WaltzDots.dense(chosen,Date.now()+(size>9?2200:900)));
         failure.error+=' 同尺寸、同难度设置下，已验证一题公开 '+required.length+' 格的备选题。';
         break;
@@ -305,5 +353,5 @@
     }
     return failure;
   }
-  root.WaltzGraded={generate,defaultPuzzle,opening,planner,burden,optimize,fill};
+  root.WaltzGraded={generate,defaultPuzzle,opening,planner,burden,optimize,fill,distribution};
 })(globalThis);

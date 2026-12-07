@@ -468,11 +468,11 @@
     }
     return {error:'未找到适合这些路线的红点。请检查前 5 步能否独立推完全盘。'};
   }
-  function createRound({size=5,maxSteps=10,teamCount=maxTeams,centerDir,pinCenter=false,clueCount=1,avoid,difficulty='',retry}={}){
+  function createRound({size=5,maxSteps=10,teamCount=maxTeams,centerDir,pinCenter=false,clueCount=1,avoid,difficulty='',retry,disperse=false}={}){
     if(!validLimit(maxSteps))return {error:"舞步上限须为至少 5 的整数。"};
     if(!validSize(size)||!validCount(size,clueCount)||teamCount!==maxTeams||
        clueCount&&centerDir!==undefined&&!turns.includes(centerDir))return {error:'请检查盘面和公开箭头。本版固定 20 组舞者。'};
-    return root.WaltzGraded.generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry});
+    return root.WaltzGraded.generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry,disperse});
   }
   const generate=config=>createRound(config).puzzle??null;
   const defaultPuzzle=()=>root.WaltzGraded.defaultPuzzle();

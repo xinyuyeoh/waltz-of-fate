@@ -84,6 +84,7 @@ dialog .answer-list{list-style:none;margin:16px 0 0;padding:0}
 
 .coverage-toggle{grid-column:1/-1;display:flex;align-items:center;gap:7px;margin-top:2px;cursor:pointer}
 .coverage-toggle input{width:17px;height:17px;margin:0;accent-color:var(--cyan)}
+#disperse-clues{width:20px;height:20px;margin:0;justify-self:center;accent-color:var(--cyan);cursor:pointer}
 #coverage-hint{grid-column:1/-1;margin:0}
 
 .pairs{grid-template-columns:1fr}

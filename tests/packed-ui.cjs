@@ -14,6 +14,12 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
     await el('max-steps').fill('15');
     await el('center-dir').selectOption('');
     await el('difficulty').selectOption('intro');
+    const spread=process.argv.includes('--disperse'),toggle=el('disperse-clues');
+    assert.equal(await toggle.isChecked(),false);
+    if(spread){
+      await toggle.check();
+      assert.match(await el('disperse-hint').innerText(),/3–5 格.*最多 4 格/);
+    }
     await el('route-generate').click();
     await page.waitForFunction(()=>!document.querySelector('#generate-puzzle').inert,null,{timeout:90000});
     const report=await el('generate-status').innerText();console.log(report);
@@ -22,7 +28,15 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
     await el('apply-edits').click();await el('settings').waitFor({state:'hidden'});
     await page.reload();await el('settings-button').click();
     const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('waltz-inference-v1')));
-    assert.ok(p.dots.length>=49);assert.equal(p.givens.length,16);assert.equal(p.dancers.length,20);
+    assert.equal(await toggle.isChecked(),spread);
+    assert.equal(p.disperse,spread);
+    if(spread){
+      assert.match(report,/公开箭头分布.*已达到四区/);
+      assert.match(await el('current-puzzle').innerText(),/公开箭头分布/);
+      await toggle.uncheck();
+      assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('waltz-inference-v1')).disperse));
+    }else assert.doesNotMatch(report,/公开箭头分布/);
+    assert.ok(p.dots.length>=(spread?45:49));assert.equal(p.givens.length,16);assert.equal(p.dancers.length,20);
     assert.equal(p.maxSteps,15);assert.equal(p.difficulty,'intro');
     assert.ok((await el('current-puzzle').innerText()).includes('红点占 '+p.dots.length+' / 64'));
     await page.keyboard.press('Escape');await el('proof-open').click();
