@@ -11,11 +11,14 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),{pat
   await click('settings-button');
   await el('board-size').fill(String(size));await el('board-size').blur();
   assert.ok(await el('team-count').isDisabled());await el('clue-count').fill(String(count));
+  await el('center-dir').selectOption(size===5?'pin':'');
   await el('max-steps').fill(size===5?'5':'12');await el('difficulty').selectOption('medium');await click('route-generate');
   await p.waitForFunction(()=>!document.querySelector('#generate-puzzle').inert,null,{timeout:60000});
-  const report=await el('generate-status').innerText();console.log(report);assert.match(report,/前 5 步已验证全盘唯一解/);
+  const report=await el('generate-status').innerText();console.log(report);assert.match(report,/单层推理开局可确定/);assert.match(report,/前 5 步已验证全盘唯一解/);
   await click('apply-edits');await el('settings').waitFor({state:'hidden'});
   await p.reload();await click('settings-button');
+  assert.equal(await el('center-dir').inputValue(),size===5?'pin':'');
+  if(size===5)assert.ok(await p.evaluate(()=>JSON.parse(localStorage.getItem('waltz-inference-v1')).givens.some(([i])=>i===12)));
   assert.equal(await el('max-steps').inputValue(),size===5?'5':'12');assert.equal(await el('difficulty').inputValue(),'medium');
   assert.equal(await el('clue-count').inputValue(),String(count));
   assert.equal(await el('team-count').inputValue(),'20');

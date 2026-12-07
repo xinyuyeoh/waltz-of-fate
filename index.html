@@ -13,11 +13,11 @@
   <script defer src="early.js?v=show20a"></script>
   <script defer src="short-routes.js?v=edge23"></script>
   <script defer src="propagation.js?v=show20a"></script>
-  <script defer src="generator.js?v=edge23"></script>
+  <script defer src="generator.js?v=clues24"></script>
   <script defer src="difficulty.js?v=edge23"></script>
-  <script defer src="level-layouts.js?v=edge23"></script>
+  <script defer src="level-layouts.js?v=clues24"></script>
   <script defer src="dot-search.js?v=edge23"></script>
-  <script defer src="graded.js?v=edge23"></script>
+  <script defer src="graded.js?v=clues24"></script>
   <script defer src="dancer-lighting.js"></script>
   <script defer src="dancers.js"></script>
   <script defer src="stage.js?v=edge23"></script>
@@ -32,7 +32,7 @@
   <script defer src="proof-engine.js?v=edge23"></script>
   <script defer src="move-notes.js?v=edge23"></script>
   <script defer src="proof-view.js?v=edge23"></script>
-  <script defer src="app.js?v=edge23"></script>
+  <script defer src="app.js?v=clues24"></script>
 </head>
 <body>
   <header class="masthead">
@@ -182,10 +182,10 @@
       <label for="clue-count">初始公开箭头数量</label>
       <input id="clue-count" type="number" min="0" max="24" value="1" required aria-describedby="clue-hint">
       <span class="setting-hint" id="clue-hint"></span>
-      <label for="center-dir">中心箭头方向</label>
-      <select id="center-dir"><option value="">自动</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
+      <label for="center-dir">中心格</label>
+      <select id="center-dir" aria-describedby="center-hint"><option value="">不限</option><option value="pin">必给</option><option value="0">↑ 上</option><option value="1">→ 右</option><option value="2">↓ 下</option><option value="3">← 左</option></select>
       <span class="setting-hint" id="center-hint"></span>
-      <p class="setting-hint" id="coverage-hint">程序自动配置红点。每格最多 5 组，计算起点、常规落脚和双分点地。各档均优先减少共用路段和推理所需步数。优先寻找红点多的合格题。大盘面可用的难度和公开数量组合较少。只采用覆盖全盘且答案唯一的题。</p>
+      <p class="setting-hint" id="coverage-hint">程序自动配置红点。每格最多 5 组，计算起点、常规落脚和双分点地。在所选难度内尽量减少多层假设，优先选择容易逐格推下去、红点较多且路线分散的题。大盘面可用的难度和公开数量组合较少。只采用覆盖全盘且答案唯一的题。</p>
       <div class="generate-actions">
         <button type="button" class="primary" id="route-generate">自动出题</button>
         <button type="submit" class="quiet" id="use-puzzle">验证并使用</button>
@@ -321,7 +321,7 @@
       <li>每格都有一枚箭头。常规移动时，两位舞者先在目标格落脚合步，再由该格箭头带动整盘红点和激光平移一格，越界从对侧回到盘面。移动过程中扫到舞者的腿就算违规。</li>
       <li>每走三步做一次双分点地。先完成常规落脚，再直线分开到中心对称的两格。分开时不能穿过红点或激光。</li>
       <li>双分点地按「点地 → 激光移动 → 收腿」进行。两脚点地后同时触发两格箭头。舞者保持伸腿，直到整盘红点和激光移完。期间若扫到中间格、两侧点地格或腿经过的格界，均算违规。确认安全后才收腿归位，归位不会再次触发中间格箭头。</li>
-      <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。结合初始激光、已知箭头和舞队前几步，先确定新箭头，再用已确定的方向继续推理其他格。所有舞队的路径始终叠加在同一盘面。实线箭头表示行进方向，同色虚线表示双分点地，圆圈数字是起点队号。可点「放大全盘」看细节，方框内也会标出队号。金色圆底箭头是盘面公开的方向。</li>
+      <li>金色箭头已填好，不计分。公开数量由出题人设置，可以为零。自动出题优先公开难推的格子。中心格默认参与选取，也可指定必须公开。结合初始激光、已知箭头和舞队前几步，先确定新箭头，再用已确定的方向继续推理其他格。所有舞队的路径始终叠加在同一盘面。实线箭头表示行进方向，同色虚线表示双分点地，圆圈数字是起点队号。可点「放大全盘」看细节，方框内也会标出队号。金色圆底箭头是盘面公开的方向。</li>
       <li>点击「导出路径图」，可保存单队图片、全部舞队合图或每队一张的压缩包。图中标有步序，不显示盘面箭头、红点或激光。出题设置里也能导出正在编辑的路线。</li>
       <li>在作答区或「作答与草稿」窗口点击「查看推理」，可边看边填。全盘推理会逐格揭示答案和排除原因，舞步复盘按队展示前 5 步每次落脚、点地前后的盘面。手机上点「本队作答」切换到答卷。查看推理不会自动填入或提交答案。</li>
       <li>在「作答与草稿」中，选「排除箭头」后选方向、点格子，再点一次恢复。可撤销、重做或清空排除标记。</li>

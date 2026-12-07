@@ -75,3 +75,23 @@ const crowded=config(structuredClone(original));
 for(let i=1;i<6;i++){crowded.routes[i]=crowded.routes[0];crowded.observedSplits[i]=crowded.observedSplits[0];}
 assert.equal(I.build(crowded).code,'crowded');
 console.log('Passed physical replay, team cap, entry, exit, dot reduction and independent prefix uniqueness checks.');
+// Same arrows, dots and dances. Changing the sole public cell removes
+// every triple assumption on this fixture without revealing an extra cell.
+const center=I.centerIndex(original.size);
+const old=I.verify({...original,givens:[[center,original.arrows[center]]]},'hard',Date.now()+5000).puzzle;
+assert.ok(old.grade.counts[3]>0);
+const optimized=WaltzGraded.optimize({...old,difficulty:''},undefined,Date.now()+5500);
+assert.equal(optimized.givens.length,1);
+assert.equal(optimized.grade.counts[3],0);
+assert.deepEqual(optimized.arrows,old.arrows);
+assert.deepEqual(optimized.dots,old.dots);
+assert.deepEqual(optimized.dancers,old.dancers);
+audit(optimized);
+const locked=WaltzGraded.optimize(old,center,Date.now()+1000);
+assert.deepEqual(locked.givens,old.givens);
+const pinned=I.createRound({size:5,clueCount:2,centerDir:1,maxSteps:5}).puzzle;
+assert.equal(new Map(pinned.givens).get(center),1);
+assert.equal(pinned.givens.length,2);
+const plan=WaltzGraded.planner(optimized);
+assert.equal(plan.readilyRecovered(optimized.givens.map(([i])=>i)),0);
+console.log('Same-board clue optimization, fixed center and public count passed.');

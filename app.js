@@ -9,6 +9,7 @@
         initialDots:saved.dots,observedSplits:saved.dancers.map(t=>t.split),
         difficulty:saved.difficulty??'',givens:inference.givens(saved)}).puzzle;
     }
+    if(puzzle)puzzle.centerChoice=saved.centerChoice??"";
     previousPuzzleRejected=!!saved&&!puzzle;
   }catch{previousPuzzleRejected=true;}
   puzzle??=inference.defaultPuzzle();
@@ -482,7 +483,21 @@
   }
   difficulty.addEventListener('change',()=>{clearReport();describeLevel();});
   const gradeLabel=p=>p.grade?' · '+WaltzDifficulty.summary(p.grade):'';
-  const chosenCenter=()=>!clueInput.valueAsNumber||centerInput.value===''?undefined:Number(centerInput.value);
+  const pinCenter=()=>clueInput.valueAsNumber>0&&centerInput.value!=='';
+  const chosenCenter=()=>pinCenter()&&centerInput.value!=='pin'?Number(centerInput.value):undefined;
+  function matchesClues(p){
+    if(!p||p.givens.length!==clueInput.valueAsNumber)return false;
+    if(!pinCenter())return true;
+    const dir=new Map(p.givens).get(inference.centerIndex(draftSize));
+    return dir!==undefined&&(chosenCenter()===undefined||chosenCenter()===dir);
+  }
+  function clueReport(p){
+    const cells=p.givens.map(([i])=>i);
+    const plan=WaltzGraded.planner(p),first=plan.single(cells);
+    const names=cells.length&&cells.length<=12?'公开 '+cells.map(i=>coord(p.size,i)).join('、')+'。':'';
+    const hard=cells.length?'逐个暂时隐藏公开箭头，有 '+(cells.length-plan.readilyRecovered(cells))+' / '+cells.length+' 格无法靠单层推理补回。':'';
+    return names+hard+'保留全部公开箭头时，单层推理开局可确定 '+first.opening+' 格，接着逐格可累计确定 '+first.rounds.size+' / '+(p.size*p.size-cells.length)+' 个待填格。';
+  }
   function updatePicker(index=0){
     routeTeam.replaceChildren(...routes.map((_,i)=>new Option(`第 ${i+1} 组`,String(i))));
     routeTeam.value=String(Math.min(index,routes.length-1));
@@ -492,11 +507,11 @@
     const count=clueInput.valueAsNumber,max=inference.maxClues(draftSize);
     clueInput.max=String(max);
     centerInput.disabled=!(count>0);
-    const i=inference.centerIndex(draftSize),dir=chosenCenter()??(keepLasers.checked?draftPuzzle?.arrows[i]:undefined);
+    const i=inference.centerIndex(draftSize);
     const remaining=clueInput.validity.valid?`本题需填 ${draftSize**2-count} 格。`:'';
-    get('clue-hint').textContent=`可设 0–${max} 格。0 不公开，1 公开中心，更多由程序按题目选取。${remaining}`;
-    get('center-hint').textContent=centerInput.disabled?'中心格也由选手推理。若原题无法通过校验，请点「自动出题」。':
-      `${coord(draftSize,i)}${dir===undefined?'':' '+glyphs[dir]} 计入公开数量${draftSize%2?'。':'，取中央四格的左上格。'}`;
+    get('clue-hint').textContent=`可设 0–${max} 格。自动出题优先公开难推、能帮助推出更多格子的箭头。${remaining}`;
+    get('center-hint').textContent=centerInput.disabled?'本题不公开箭头。':
+      `「不限」由程序选位置。「必给」固定公开 ${coord(draftSize,i)}，方向自动。选方向也会公开该格，占用 1 个名额。`;
     const steps=routes.map(path=>path.length);
     const stats=inference.travel(draftTeams());
     const missing=steps.filter(n=>n<inference.minSteps).length;
@@ -611,12 +626,12 @@
     draftDots=puzzle.dots;
     keepLasers.checked=true;
     teamCount.value='20';
-    centerInput.value='';
+    centerInput.value=puzzle.centerChoice??'';
     dotHistory.length=0;draftPuzzle=puzzle;resetDots();
     difficulty.value=puzzle.difficulty??'';describeLevel();
     clueInput.value=String(puzzle.givens.length);
     updatePicker();
-    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 单格最多 ${inference.traffic(puzzle.size,teams).peak} / 5 组 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)} · ${rangeLabel(inference.travel(puzzle.dancers))}${gradeLabel(puzzle)}`;
+    get('current-puzzle').textContent=`当前题目 ${boardSizeLabel()} · ${teams.length} 组舞者 · 单格最多 ${inference.traffic(puzzle.size,teams).peak} / 5 组 · ${puzzle.dots.length} 个红点 · ${clueLabel(puzzle)} · ${rangeLabel(inference.travel(puzzle.dancers))}${gradeLabel(puzzle)}。${clueReport(puzzle)}`;
     showRoute();
     settings.showModal();
     settings.scrollTop=0;
@@ -678,7 +693,7 @@
   settings.addEventListener('close',()=>task?.cancel());
   async function run(method,config){
     editor.inert=true;
-    report.textContent=method==='createRound'?'正在比较路线重合度、各格经过队数和推理步数，并校验难度与唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
+    report.textContent=method==='createRound'?'正在比较公开哪些箭头更容易推完全盘，并校验难度、路线和唯一解。关闭窗口可取消。':'正在核对路线、唯一解和完整推理。关闭窗口可取消。';
     if(method==='reduceDots')report.textContent='正在检查减点后的原路线，必要时重新编排并校验。';
     if(config.retry)report.textContent='正在重新组合编排，并给复杂推理更多核验时间。关闭窗口可取消。';
     report.scrollIntoView({block:'nearest'});
@@ -693,7 +708,7 @@
   generateRoutes.addEventListener('click',async()=>{
     if(task||!editor.reportValidity())return;
     const config={size:draftSize,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),
-      difficulty:difficulty.value,centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber};
+      difficulty:difficulty.value,pinCenter:pinCenter(),centerDir:chosenCenter(),clueCount:clueInput.valueAsNumber};
     const key=JSON.stringify(config);
     const result=await run('createRound',{...config,avoid:draftDots,retry:searches.get(key)});
     if(!result)return;
@@ -708,7 +723,7 @@
         const next=result.alternative,more=document.createElement('button');
         more.type='button';more.className='quiet';
         more.textContent=`载入已验证的备选题（公开 ${next.givens.length} 格）`;
-        more.onclick=()=>{centerInput.value='';clueInput.value=String(next.givens.length);loadDraft(next);};
+        more.onclick=()=>{clueInput.value=String(next.givens.length);loadDraft(next);};
         report.append(document.createElement('br'),more);
       }
       if(result.retry){
@@ -765,8 +780,7 @@
   };
   get('dot-rebuild').onclick=async()=>{
     if(task||!draftPuzzle||!limitInput.reportValidity())return;
-    if(clueInput.valueAsNumber!==draftPuzzle.givens.length||
-       chosenCenter()!==undefined&&chosenCenter()!==draftPuzzle.arrows[inference.centerIndex(draftSize)]){
+    if(!matchesClues(draftPuzzle)){
       dotHint.textContent='减点会保留当前公开箭头。如要更换公开箭头，请先自动出题。';return;
     }
     if(JSON.stringify(routes)!==JSON.stringify(draftPuzzle.dancers.map(t=>t.points.slice(1)))||
@@ -792,6 +806,7 @@
     keepLasers.checked=true;
     updatePicker();
     report.textContent=`已生成 ${routes.length} 组，${rangeLabel(inference.travel(next.dancers))}。自动配置 ${next.dots.length} 个红点。最多用到每队前 5 步已验证全盘唯一解，全部舞步均符合激光规则。点击「验证并使用」换题。`;
+    report.textContent+=" "+clueReport(next);
     const spread=WaltzShort.spread(next);
     report.textContent+=` 全盘单格最多 ${spread.peak} / 5 组（含起点和双分点地）。`;
     if(next.grade){
@@ -821,13 +836,12 @@
     }
     const count=clueInput.valueAsNumber;
     const source=keepLasers.checked?draftPuzzle:null;
-    const centerDir=count?chosenCenter()??source?.arrows[inference.centerIndex(draftSize)]:undefined;
-    const sameClues=source&&source.givens.length===count&&(!count||centerDir===source.arrows[inference.centerIndex(draftSize)]);
+    const centerDir=chosenCenter(),sameClues=matchesClues(source);
     const unchanged=sameClues&&JSON.stringify(routes)===JSON.stringify(source.dancers.map(t=>t.points.slice(1)))&&
       JSON.stringify(draftSplits)===JSON.stringify(source.dancers.map(t=>t.split));
     const result=await run('build',{
       size:draftSize,routes,routesAreCells:true,maxSteps:limitInput.valueAsNumber,teamCount:Number(teamCount.value),observedSplits:draftSplits,
-      difficulty:difficulty.value,centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferredGivens:sameClues?source.givens:undefined,preferred:draftPuzzle?.arrows,
+      difficulty:difficulty.value,pinCenter:pinCenter(),centerDir,clueCount:count,givens:unchanged?source.givens:undefined,preferredGivens:sameClues?source.givens:undefined,preferred:draftPuzzle?.arrows,
       initialDots:keepLasers.checked?draftDots:undefined,previousDots:draftDots
     });
     if(!result)return;
@@ -837,6 +851,7 @@
       return;
     }
     puzzle=result.puzzle;
+    puzzle.centerChoice=pinCenter()?centerInput.value:"";
     teams.splice(0,teams.length,...puzzle.dancers);
     mountBoards();
     mountRoster();

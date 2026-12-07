@@ -413,7 +413,7 @@
     // uniqueness is established do we check the entire performance for safety.
     return replay(size,dots,dancers,puzzle.arrows)||{puzzle};
   }
-  function build({size,routes,maxSteps=10,routesAreCells=false,initialDots,observedSplits,centerDir,givens:exact,clueCount=exact?.length??1,preferred,teamCount=maxTeams,previousDots,preferredGivens,difficulty=''}){
+  function build({size,routes,maxSteps=10,routesAreCells=false,initialDots,observedSplits,centerDir,pinCenter=false,givens:exact,clueCount=exact?.length??1,preferred,teamCount=maxTeams,previousDots,preferredGivens,difficulty=''}){
     if(teamCount!==maxTeams)return {error:'本版固定为 20 组舞者。'};
     const prepareFor=dots=>prepare(size,routesAreCells?routes.map(t=>withEntry(size,t,dots)):routes,observedSplits,maxSteps);
     const full=prepareFor(initialDots);if(full.error)return full;
@@ -427,7 +427,7 @@
         if(kept.puzzle||kept.code==='performance')return kept;
       }
       let last;
-      for(const d of !clueCount?[undefined]:centerDir===undefined?turns:[centerDir]){
+      for(const d of !clueCount||!pinCenter&&centerDir===undefined?[undefined]:centerDir===undefined?turns:[centerDir]){
         const pairs=asPairs(size,d);
         while(Date.now()<deadline){
           const short={size,maxSteps,dots,dancers,givens:pairs};
@@ -443,14 +443,14 @@
             }
           }
           if(solved.error){last={...solved,error:'仅看每队前 5 步，'+solved.error};break;}
-          const fixed=new Map(pairs);
-          for(const c of shuffle(solved.arrows.map((_,i)=>i))){
-            if(pairs.length===clueCount)break;
-            if(!fixed.has(c))pairs.push([c,solved.arrows[c]]);
-          }
+          const cells=root.WaltzGraded.fill({...short,arrows:solved.arrows},pairs.map(([i])=>i),clueCount,Math.min(deadline,Date.now()+350));
+          for(const c of cells.slice(pairs.length))pairs.push([c,solved.arrows[c]]);
           last=verify(short,difficulty,deadline);break;
         }
-        if(last?.puzzle)return last;
+        if(last?.puzzle){
+          const pinned=pinCenter||centerDir!==undefined?centerIndex(size):undefined;
+          return {puzzle:root.WaltzGraded.optimize(last.puzzle,pinned,Date.now()+1200)};
+        }
       }
       return last??{error:'本轮核验超时，请重试。'};
     }
@@ -468,11 +468,11 @@
     }
     return {error:'未找到适合这些路线的红点。请检查前 5 步能否独立推完全盘。'};
   }
-  function createRound({size=5,maxSteps=10,teamCount=maxTeams,centerDir,clueCount=1,avoid,difficulty='',retry}={}){
+  function createRound({size=5,maxSteps=10,teamCount=maxTeams,centerDir,pinCenter=false,clueCount=1,avoid,difficulty='',retry}={}){
     if(!validLimit(maxSteps))return {error:"舞步上限须为至少 5 的整数。"};
     if(!validSize(size)||!validCount(size,clueCount)||teamCount!==maxTeams||
        clueCount&&centerDir!==undefined&&!turns.includes(centerDir))return {error:'请检查盘面和公开箭头。本版固定 20 组舞者。'};
-    return root.WaltzGraded.generate({size,maxSteps,centerDir,clueCount,avoid,difficulty,retry});
+    return root.WaltzGraded.generate({size,maxSteps,centerDir,pinCenter,clueCount,avoid,difficulty,retry});
   }
   const generate=config=>createRound(config).puzzle??null;
   const defaultPuzzle=()=>root.WaltzGraded.defaultPuzzle();
