@@ -17,12 +17,12 @@
   const get=id=>document.getElementById(id);
   const idLabel=id=>String(id).padStart(2,'0');
   const teams=puzzle.dancers.slice();
-  const allFootprints={teams,bars:0};
+  const allRoutes={teams,bars:0};
   const tempoControl=get('tempo');
   const trackControl=get('music-track');
   const trackKey='waltz-music-track';
   trackControl.replaceChildren(...music.tracks.map(t=>new Option(t.title+' · '+t.bpm+' BPM',t.id)));
-  const danceCue=()=>`《${music.track.title}》 · 三拍一格，脚印保留到下一轮开始`;
+  const danceCue=()=>`《${music.track.title}》 · 三拍一格，点击队号单独查看已走路径`;
   const concurrentControl=get('concurrent-limit');
   let concurrentLimit=Number(concurrentControl.value);
   let tempo=Number(tempoControl.value);
@@ -128,7 +128,7 @@
       button.className='team';
       button.style.setProperty('--team-color',globalThis.WaltzStage.teamColor(team));
       button.textContent=idLabel(team.id);
-      button.setAttribute('aria-label',`回看 ${idLabel(team.id)} 号舞队脚印`);
+      button.setAttribute('aria-label',`回看 ${idLabel(team.id)} 号舞队路径`);
       button.addEventListener('click',()=>verification?playVerification(team):display(team));
       get('roster').append(button);
       roster.push(button);
@@ -160,21 +160,29 @@
       const blank=sheet.arrows.filter(arrow=>arrow<0).length;
       get('message').textContent=`答对 ${correct} / ${expected} 个箭头，漏填 ${blank} 格。`;
     }else get('message').textContent=sheet.submitted?'已提交。可随时验证本队作答，退出演示后可继续展演。':'';
-    get('roster-title').textContent=verification?'切换验证舞队':'舞队脚印';
+    get('roster-title').textContent=verification?'切换验证舞队':'舞队路径';
     roster.forEach((button,i)=>{
       const id=teams[i].id;
-      button.disabled=verification?starting:phase!=='answer';
-      button.setAttribute('aria-label',verification?`验证 ${idLabel(id)} 号舞队`:`回看 ${idLabel(id)} 号舞队脚印`);
+      button.disabled=verification?starting:phase!=='answer'&&i>=completed&&!active.includes(teams[i]);
+      button.classList.toggle('chosen',!verification&&view===teams[i]);
+      button.setAttribute('aria-pressed',String(verification?verification.teams[0]===teams[i]:view===teams[i]));
+      button.setAttribute('aria-label',verification?`验证 ${idLabel(id)} 号舞队`:`回看 ${idLabel(id)} 号舞队路径`);
       button.classList.toggle('current',verification?verification.teams[0].id===id:active.includes(teams[i]));
     });
   }
 
+  function describeView(){
+    const live=phase==='show'||phase==='pause';
+    get('stage-label').textContent=view?'单队路径':live?'在场舞队':phase==='answer'?'全场路径':'舞台地台';
+    get('stage-id').textContent=view?`${idLabel(view.id)} 号`:live?active.map(t=>idLabel(t.id)).join(' · '):phase==='answer'?`${teams.length} 组`:boardSizeLabel();
+    get('cue').textContent=view?'绿色 0 为起点，圆圈按步序行进，橙色方框为同一步的点地位置，紫色为终点':
+      live?danceCue():phase==='answer'?'点击舞队编号，单独查看带步序的路径':openingCue();
+  }
   function display(team){
     view=team;
     showAll.hidden=!team;
-    get('stage-label').textContent=team?'脚印回看':phase==='answer'?'全场脚印':'舞台地台';
-    get('stage-id').textContent=team?`${idLabel(team.id)} 号`:phase==='answer'?`${teams.length} 组`:boardSizeLabel();
-    get('cue').textContent=team?'0 为起点，带「点」的脚印为同一步的双分点地':phase==='answer'?'点击舞队编号回看脚印':openingCue();
+    describeView();
+    syncPanel();
   }
 
   goToAnswers.addEventListener('click',()=>edit.disabled?get('answer-heading').focus():edit.focus());
@@ -785,7 +793,7 @@
       nextBar++;
     }
     totalBars=Math.max(...departures);
-    allFootprints.bars=totalBars;
+    allRoutes.bars=totalBars;
   }
 
   function selectMusic(id){
@@ -795,7 +803,7 @@
     tempoControl.value=tempo=track.bpm;
     music.setTempo(tempo);
     get('audio').title=`《${track.title}》 · 3/4 拍 · 原速 ${track.bpm} BPM`;
-    if(!verification&&(phase==='show'||phase==='pause'))get('cue').textContent=danceCue();
+    if(!verification&&(phase==='show'||phase==='pause'))describeView();
     showTiming();
   }
   trackControl.addEventListener('change',()=>{
@@ -917,7 +925,7 @@
     active=[];
     phase='answer';
     updateProgress(totalBars);
-    display(null);
+    display(view??teams[0]);
     controls();
   }
   function render(){
@@ -931,19 +939,16 @@
           active=onstage;
           syncFollowTeams();
           completed=teams.filter(team=>team.endBar<=bars).length;
-          get('stage-label').textContent='在场舞队';
-          get('stage-id').textContent=active.map(team=>idLabel(team.id)).join(' · ');
-          get('cue').textContent=danceCue();
+          describeView();
           syncPanel();
         }
         updateProgress(bars);
-        frame({footprints:{teams,bars},performances:active.map(team=>({team,local:bars-team.startBar})),manualFollow});
+        frame({routes:{teams,bars},team:view,performances:active.map(team=>({team,local:bars-team.startBar})),manualFollow});
         const beatIndex=phase==='show'?Math.floor((bars+1e-8)*3)%3:-1;
         paintBeats(beatIndex);
       }
     }else{
-      const overlay=view?{team:view,points:view.points}:{};
-      frame(phase==='answer'?{footprints:allFootprints,...overlay}:null);
+      frame(phase==='answer'?{routes:allRoutes,team:view}:null);
       paintBeats(-1);
     }
     window.requestAnimationFrame(render);

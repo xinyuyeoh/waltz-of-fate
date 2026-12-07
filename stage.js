@@ -121,9 +121,9 @@
   }
 
   function create(canvas,board,{mini=false,camera='audience'}={}) {
-    const {N,lattice,key,splits,splitFeet,dotDelta}=createWaltzRules(board.size);
+    const {N,lattice,key,splitFeet,dotDelta}=createWaltzRules(board.size);
     const givens=new Map(board.inference?root.WaltzInference.givens(board):[]);
-    // Keep the public symbols above all footprints without redrawing every
+    // Keep the public symbols above all routes without redrawing every
     // glyph on each frame of a dense board.
     const clues=givens.size?document.createElement('canvas'):null;
     const H=620,W=mini?H:960;
@@ -137,11 +137,6 @@
       return [480+(x-5)*(49+25*depth),83+depth*(329+124*depth)];
     }
     const center=([x,y])=>project(x+.5,y+.5);
-    function heading(a,b){
-      if(!b)return 0;
-      const [u,v]=center(a),[x,y]=center(b);
-      return Math.atan2(y-v,x-u)+Math.PI/2;
-    }
     const ctx=canvas.getContext('2d');
     const still=document.createElement('canvas');
     still.width=W;still.height=H;
@@ -150,7 +145,8 @@
     const trailLayer=document.createElement('canvas');
     trailLayer.width=W;trailLayer.height=H;
     const trailContext=trailLayer.getContext('2d');
-    let trailBeat=null,trailTeams=null,trailTrace=null;
+    let trailKey=null,trailTeams=null;
+    const markers=document.createElement('canvas');
     const initial=document.createElement('canvas');
     initial.width=W;initial.height=H;
     const verificationSymbols=document.createElement('canvas');
@@ -217,8 +213,7 @@
         poly(bg,[project(x,y),project(x+1,y),project(x+1,y+1),project(x,y+1)],fill,'#365168');
       }
     }
-    // Leave the centre of each tile free for numbered shoes. On the overview
-    // the dancer number sits high, leaving space for a larger arrow below it.
+    // Reserve the centre for route numbers and the corner for public arrows.
     function prepareClues(resolution){
       if(!clues)return;
       clues.width=W*resolution;clues.height=H*resolution;
@@ -226,9 +221,9 @@
       c.setTransform(resolution,0,0,resolution,0,0);
       for(const [index,direction] of givens){
         const col=index%N,row=Math.floor(index/N);
-        const [x,y]=project(col+(mini?.5:.76),row+(mini?.65:.74));
+        const [x,y]=project(col+.8,row+.8);
         const height=project(col,row+1)[1]-project(col,row)[1];
-        const r=height*(mini?.25:.205);
+        const r=height*.16;
         c.save();
         c.translate(x,y);
         c.rotate(direction*Math.PI/2);
@@ -293,46 +288,6 @@
       target.restore();
     }
 
-    function shoe(target,x,y,c,angle,scale=1) {
-      target.save();target.translate(x,y);target.rotate(angle);target.scale(scale,scale);
-      ellipse(target,0,-2,3,5,c);
-      ellipse(target,0,4.5,2,2.5,c);
-      target.restore();
-    }
-    function footprint(target,points,i,team,{numbered=false,opacity=1}={}) {
-      const [x,y]=center(points[i]),a=i===0?heading(points[0],points[1]):heading(points[i-1],points[i]);
-      const c=teamColor(team);
-      target.save();target.globalAlpha=opacity;
-      // Keep late teams on their own tile, including on a 16 × 16 board.
-      const spread=Math.min(1,9/N);
-      const offsetX=numbered?0:((team.id-1)%5-2)*4*spread;
-      const offsetY=numbered?0:(Math.floor((team.id-1)/5)%8-3.5)*2*spread;
-      const px=x+offsetX,py=y+offsetY;
-      const scale=numbered ? .99 : .75;
-      shoe(target,px-4,py,c,a,scale);
-      shoe(target,px+4,py+2,c,a+.15,scale);
-      if(numbered){
-        target.fillStyle=c;target.textAlign='center';target.textBaseline='middle';target.font='700 13px system-ui';
-        target.shadowColor='#000';target.shadowBlur=4;
-        target.fillText(String(i),px,py-13);
-      }
-      target.restore();
-    }
-    function splitMark(target,place,index,color,step){
-      const [dx,dy]=splits[index];
-      const [x,y]=place;
-      target.save();target.globalAlpha=.8;
-      const a=center([x-dx,y-dy]),b=center([x+dx,y+dy]);
-      shoe(target,...a,color,Math.PI/4,.66);
-      shoe(target,...b,color,Math.PI/4,.66);
-      if(step!==undefined){
-        target.fillStyle=color;target.textAlign='center';target.textBaseline='middle';
-        target.font='700 11px system-ui';target.shadowColor='#000';target.shadowBlur=4;
-        for(const [px,py] of [a,b])target.fillText(`${step}·点`,px,py-12);
-      }
-      target.restore();
-    }
-
     const mixPoint=([ax,ay],[bx,by],t)=>[lerp(ax,bx,t),lerp(ay,by,t)];
     function splitReach(phase,start,land,returnAt,end){
       return ease((phase-start)/(land-start))*(1-ease((phase-returnAt)/(end-returnAt)));
@@ -342,33 +297,107 @@
     }
     let gridDiagonals;
 
-    function drawFootprints({teams,bars,trace=null},opacity){
-      // Third-beat landings and split contacts are both rendered from the shared score.
-      const beat=Math.floor(bars*30+1e-6);
-      const traceKey=trace?trace.landed*2+Number(trace.waiting):null;
-      if(beat!==trailBeat||teams!==trailTeams||traceKey!==trailTrace){
-        trailBeat=beat;
-        trailTeams=teams;
-        trailTrace=traceKey;
-        trailContext.clearRect(0,0,W,H);
-        for(const team of teams){
-          const local=beat/30-team.startBar;
-          if(!trace&&local<0)continue;
-          const cue=danceBars(team)[Math.floor(local)];
-          const phase=local-Math.floor(local);
-          const landed=trace?trace.landed:cue
-            ?cue.step-(cue.kind==='land'&&phase+1e-7<timing.land.contact?1:0):team.moves.length;
-          const splitWaiting=trace?trace.waiting:cue?.step===landed&&landed%3===0&&
-            (cue.kind==='land'||phase+1e-7<timing.split.contact);
-          for(let i=board.inference?0:1;i<=landed;i++){
-            if(i>0&&i%3===0&&team.split?.[i/3-1]!==undefined&&(i!==landed||!splitWaiting))
-              splitMark(trailContext,team.points[i],team.split[i/3-1],teamColor(team));
-            footprint(trailContext,team.points,i,team,{opacity:.78});
-          }
+    // Only reveal contacts that have happened. In particular, landing on
+    // step three must not reveal the split axis before the dancers extend.
+    function visibleRoute(team,bars,trace){
+      if(trace)return {team,...trace,live:true};
+      const local=bars-team.startBar;
+      if(local<0)return null;
+      const cue=danceBars(team)[Math.floor(local)],phase=local%1;
+      const moving=cue?.kind==='land'&&phase<timing.land.contact;
+      const landed=cue?cue.step-Number(moving):team.moves.length;
+      const waiting=cue?.step===landed&&landed%3===0&&
+        (cue.kind==='land'||phase<timing.split.contact);
+      return {team,landed,waiting,live:bars<team.endBar,
+        travel:moving?ease(phase/timing.land.contact):0};
+    }
+
+    function routePoint(team,point,solo){
+      // Parallel lanes keep overlapping teams visible in the full view.
+      const lane=solo?0:((team.id-1)%7-3)*.045;
+      return project(point[0]+.5+lane,point[1]+.5+lane);
+    }
+    function segment(c,a,b,color,w,arrow){
+      line(c,a,b,'#091524',w+1.8);
+      line(c,a,b,color,w);
+      if(!arrow)return;
+      const [x,y]=mixPoint(a,b,.61),angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const h=Math.min(Math.hypot(b[0]-a[0],b[1]-a[1])*.14,w*2.1);
+      c.save();c.translate(x,y);c.rotate(angle);
+      poly(c,[[-h,-h*.87],[h,0],[-h,h*.87],[-h*.52,0]],color,'#0a1929');
+      c.restore();
+    }
+    function routeLabels(c,groups){
+      for(const {point:[col,row],marks} of groups.values()){
+        const [x,y]=center([col,row]),height=project(col,row+1)[1]-project(col,row)[1];
+        const cols=Math.ceil(Math.sqrt(marks.length)),rows=Math.ceil(marks.length/cols);
+        const r=Math.min(15,height*.19,height*.33/Math.max(rows,cols));
+        marks.forEach(({step,tap,end},i)=>{
+          const count=Math.min(cols,marks.length-Math.floor(i/cols)*cols);
+          const px=x+(i%cols-(count-1)/2)*r*2.13,py=y+(Math.floor(i/cols)-(rows-1)/2)*r*2.13;
+          c.beginPath();
+          if(tap)c.roundRect(px-r,py-r,r*2,r*2,r*.24);
+          else c.arc(px,py,r,0,TAU);
+          c.fillStyle=tap?'#ffcd87':!step?'#65ecc2':end?'#cfabff':'#a2e5ff';
+          c.fill();c.lineWidth=Math.max(1,r*.14);c.strokeStyle='#0a1929';c.stroke();
+          c.textAlign='center';c.textBaseline='middle';c.fillStyle='#091a2b';
+          c.font='bold '+r*(step>=100 ? .89 : 1.14)+'px system-ui';
+          c.fillText(String(step),px,py+r*.035);
+        });
+      }
+    }
+    function paintRoute(c,{team,landed,waiting,live},solo,numbered){
+      const at=p=>routePoint(team,p,solo),color=solo&&numbered?'#85dcff':teamColor(team);
+      const w=Math.min(5,Math.max(1.6,(solo?25:16)/N)),groups=new Map();
+      function mark(point,step,tap=false){
+        const pos=String(point);
+        if(!groups.has(pos))groups.set(pos,{point,marks:[]});
+        groups.get(pos).marks.push({step,tap,end:step===team.moves.length});
+      }
+      c.save();c.globalAlpha=live||solo?1:.36;
+      for(let i=3;i<=landed;i+=3){
+        if((i===landed&&waiting)||team.split[i/3-1]===undefined)continue;
+        const a=at(team.points[i]);
+        for(const foot of splitFeet(team.points[i],team.split[i/3-1])){
+          const b=at(foot);
+          c.setLineDash([w*1.45,w*1.1]);
+          line(c,a,b,'#ffbb67',w*.64);c.setLineDash([]);
+          if(numbered)mark(foot,i,true);
+          else {c.fillStyle='#ffbb67';c.fillRect(b[0]-w,b[1]-w,w*2,w*2);}
         }
       }
+      for(let i=0;i<=landed;i++){
+        const b=at(team.points[i]);
+        if(i)segment(c,at(team.points[i-1]),b,color,w,live||solo);
+        if(numbered)mark(team.points[i],i);
+      }
+      if(numbered)routeLabels(c,groups);
+      else if(live){
+        const a=at(team.points[0]);
+        ellipse(c,...a,w*1.45,w*1.45,'#65ecc2');
+      }
+      c.restore();
+    }
+    function drawRoutes({teams,bars,trace=null},selected,opacity=1){
+      const routes=(selected?[selected]:teams).map(t=>visibleRoute(t,bars,trace)).filter(Boolean);
+      const solo=Boolean(selected||trace);
+      // Cache completed segments and labels. Only the advancing ends change
+      // continuously. Rewinding a verification rebuilds its exact prefix.
+      const key=[solo,!!trace,...routes.map(r=>[r.team.id,r.landed,!!r.waiting,r.live].join('/'))].join('|');
+      if(key!==trailKey||teams!==trailTeams){
+        trailKey=key;trailTeams=teams;
+        trailContext.clearRect(0,0,W,H);
+        routes.sort((a,b)=>Number(a.live)-Number(b.live));
+        for(const r of routes)paintRoute(trailContext,r,solo,!!selected);
+      }
       ctx.save();ctx.globalAlpha=opacity;
-      ctx.drawImage(trailLayer,0,0);
+      ctx.drawImage(trailLayer,0,0,W,H);
+      for(const {team,landed,travel} of routes){
+        if(!travel)continue;
+        const a=routePoint(team,team.points[landed],solo),b=routePoint(team,team.points[landed+1],solo);
+        segment(ctx,a,mixPoint(a,b,travel),selected?'#85dcff':teamColor(team),
+          Math.min(5,Math.max(1.6,(solo?25:16)/N)),false);
+      }
       ctx.restore();
     }
 
@@ -573,7 +602,7 @@
       if(board.inference&&!mini){
         const landed=event.step-(event.kind==='land'&&progress<trigger?1:0);
         const waiting=landed===event.step&&landed%3===0&&(!splitting||progress<trigger);
-        drawFootprints({teams,bars:landed+(waiting?0:1/3),trace:{landed,waiting}},.62);
+        drawRoutes({teams,trace:{landed,waiting}},null,.42);
       }
       const noShift=contact&&contact.type!=='sweep';
       // Only while verifying a point, show the two occupied legs underneath
@@ -626,7 +655,7 @@
         return [bx-ax,by-ay];
       });
       const resolution=!mini&&camera==='close'?2:1;
-      for(const layer of [still,initial,verificationSymbols]){
+      for(const layer of [still,initial,markers,trailLayer,verificationSymbols]){
         layer.width=W*resolution;
         layer.height=H*resolution;
         layer.getContext('2d').setTransform(resolution,0,0,resolution,0,0);
@@ -639,8 +668,8 @@
       const symbols=verificationSymbols.getContext('2d');
       symbols.clearRect(0,0,W,H);
       drawSymbols(symbols,true);
-      drawLasers(initialContext,dots);
-      trailBeat=null;
+      drawLasers(markers.getContext('2d'),dots);
+      trailKey=null;
       lastTraceDots=null;
       previousStatic=undefined;
     }
@@ -698,7 +727,7 @@
       // A held collision can be in the middle of a sweep. Cache the exact
       // pose, not just the event, so rewinding it always clears the overlay.
       const trace=state?.trace;
-      const token=trace?.event??state?.team??state?.footprints??null;
+      const token=trace?.event??state?.team??state?.routes??null;
       if(previousStatic&&previousStatic.token===token&&previousStatic.progress===trace?.progress&&
          previousStatic.before===trace?.previous&&previousStatic.teams===trace?.teams&&!state?.performances)return;
       const figures=state?.trace?traceFigures(state.trace):
@@ -714,7 +743,8 @@
       const y=focus?focusAnchor[1]-focus.y*zoom:0;
       ctx.setTransform(scale*zoom,0,0,scale*zoom,(width-W*scale)/2+x*scale,(height-H*scale)/2+y*scale);
       ctx.drawImage(state?.trace?still:initial,0,0,W,H);
-      if(!mini&&state?.footprints&&!state.trace)drawFootprints(state.footprints,state.team ? .48 : 1);
+      if(state?.routes&&!state.trace)drawRoutes(state.routes,state.team);
+      if(!state?.trace)ctx.drawImage(markers,0,0,W,H);
       if(state?.trace){
         drawTrace(state.trace,figures);
         return;
@@ -723,13 +753,6 @@
         if(clues)ctx.drawImage(clues,0,0,W,H);
         drawPerformances(figures);
         return;
-      }
-      if(!mini&&state?.team){
-        const {team,points}=state;
-        const n=points.length-1;
-        for(let i=3;i<=n&&team.split?.[i/3-1]!==undefined;i+=3)
-          splitMark(ctx,points[i],team.split[i/3-1],'#c4a4ff',i);
-        for(let i=board.inference?0:1;i<=n;i++)footprint(ctx,points,i,team,{numbered:true});
       }
       if(clues)ctx.drawImage(clues,0,0,W,H);
     }
